@@ -79,7 +79,7 @@ public struct WhatsNewRelease: Identifiable, Sendable {
 
 public enum WhatsNewCatalog {
     public static var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.9.1"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.10.0"
     }
 
     public static func releaseNotesURL(for version: String = currentAppVersion) -> URL {
@@ -101,8 +101,8 @@ public enum WhatsNewCatalog {
     public static var releases: [WhatsNewRelease] {
         [
             WhatsNewRelease(
-                version: "0.9.1",
-                releaseNotesURL: releaseNotesURL(for: "0.9.1"),
+                version: "0.10.0",
+                releaseNotesURL: releaseNotesURL(for: "0.10.0"),
                 features: [
                     WhatsNewFeature(
                         id: "ssh-sftp-forward-performance",

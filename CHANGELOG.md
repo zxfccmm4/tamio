@@ -13,6 +13,8 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-12
+
 ### Changed
 - **Faster interactive SSH shells, SFTP browsing/downloads, and port forwarding.** Replaced remaining `usleep` busy-polling in `NSRemoteShell` with `poll()` on `libssh2` block directions, switched local/remote/dynamic port forwards to non-blocking write queues and asynchronous SOCKS5 handshakes, eliminated duplicate SFTP `lstat` and path-resolution round trips, added persistent-handle chunked SFTP downloads with 10 Hz throttled progress updates, moved terminal output writes off the main thread with an O(1) ring transcript buffer, and reduced SFTP directory sorting overhead.
 - **Lower server telemetry overhead and faster repeated MCP agent commands.** Switched NVIDIA GPU probes from verbose XML (`nvidia-smi -q -x`) to a compact 10-column CSV query with automatic skip caching on non-GPU/Darwin hosts and static CPU-core caching, optimized `/proc` parsing, added a bounded LRU SSH connection pool (`SSHConnectionPool`) with credential- and jump-chain-scoped keys for MCP/agent commands, and precompiled `CommandRiskClassifier` patterns and shared `ISO8601DateFormatter` instances.
