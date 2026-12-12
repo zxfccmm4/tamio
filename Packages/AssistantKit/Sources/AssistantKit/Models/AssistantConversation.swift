@@ -137,7 +137,7 @@ public nonisolated struct AssistantConversation: Identifiable, Codable, Equatabl
         case templateID, templateSystemPrompt, templateInheritDefaultPrompt
         case frozenSystemPrompt, frozenSystemPromptMode
         case customMetadata
-        // Legacy key decoded into `customMetadata["targetScope"]` if present.
+        /// Legacy key decoded into `customMetadata["targetScope"]` if present.
         case targetScope
     }
 

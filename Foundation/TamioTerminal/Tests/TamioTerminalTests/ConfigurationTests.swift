@@ -1,5 +1,5 @@
-import XCTest
 @testable import TamioTerminal
+import XCTest
 
 final class ConfigurationTests: XCTestCase {
     func testCatalogCoversEverySettingExactlyOnce() {
@@ -11,6 +11,7 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertEqual(ids.count, Set(ids).count)
         XCTAssertEqual(catalog.registry["quitAfterLastWindowClosed"]?.defaultValue, .scalar("false"))
     }
+
     func testSettingsLayoutShowsEveryAppliedSettingOnce() {
         let keys = ConfigLayout.categories.flatMap(\.keys)
         XCTAssertEqual(keys.count, Set(keys).count, "a setting appears in two places")
@@ -20,6 +21,7 @@ final class ConfigurationTests: XCTestCase {
         }
         XCTAssertEqual(ConfigLayout.categories.map(\.id).count, Set(ConfigLayout.categories.map(\.id)).count)
     }
+
     func testShortcutsReadAsKeyCaps() throws {
         let enPath = try XCTUnwrap(Bundle.module.path(forResource: "en", ofType: "lproj"))
         let enBundle = try XCTUnwrap(Bundle(path: enPath))
@@ -33,6 +35,7 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertFalse(KeybindingNames.applies(ConfigKeybinding("super+t=new_tab")))
         XCTAssertTrue(KeybindingNames.applies(ConfigKeybinding("super+k=clear_screen")))
     }
+
     func testCodepointMappingRoundTrip() throws {
         let enPath = try XCTUnwrap(Bundle.module.path(forResource: "en", ofType: "lproj"))
         let enBundle = try XCTUnwrap(Bundle(path: enPath))
@@ -42,11 +45,13 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertEqual(mapping?.rendered, "U+E000-U+F8FF,U+F0000-U+FFFFD=Symbols Nerd Font")
         XCTAssertEqual(CodepointRangeSet.describe("U+1234", bundle: enBundle), "U+1234")
     }
+
     @MainActor func testInstalledFontsComeFromCoreText() {
         XCTAssertTrue(FontLibrary.isMonospaced("Menlo"))
         XCTAssertFalse(FontLibrary.styles(of: "Menlo").isEmpty)
         XCTAssertFalse(FontLibrary.families.contains { $0.name.hasPrefix(".") })
     }
+
     func testEditorShowsTamioRuntimeDefaults() {
         let document = ConfigDocument()
         // Ghostty's built-in size differs per platform.
@@ -59,6 +64,7 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertEqual(document.text("cursor-style-blink"), "true")
         XCTAssertEqual(document.text("minimum-contrast"), ConfigCatalog.shared.setting(key: "minimum-contrast")?.defaultValue.text)
     }
+
     func testImportMergePaletteRepeatableAndScalar() throws {
         var draft = ConfigDocument()
         try draft.merge("font-size = 17\nfont-family = Mono\nfont-family = 日本語\npalette = 2=#112233\nkeybind = ctrl+k=text:a=b:c")
@@ -71,7 +77,8 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertThrowsError(try draft.merge("font-size = 22\npalette = broken"))
         XCTAssertEqual(original, draft)
     }
-    func testThemesDoNotContaminateDiffAndExplicitColorsWin() throws {
+
+    func testThemesDoNotContaminateDiffAndExplicitColorsWin() {
         var draft = ConfigDocument()
         draft.set("theme", ["light:3024 Day,dark:3024 Night"])
         XCTAssertEqual(draft.effectiveColor("background", dark: false), "#f7f7f7")
@@ -84,6 +91,7 @@ final class ConfigurationTests: XCTestCase {
         draft.setPalette(255, color: nil)
         XCTAssertFalse(draft.serialized().contains("palette ="))
     }
+
     func testUnicodeSharingAndLargeFallback() throws {
         var draft = ConfigDocument()
         try draft.merge("font-family = 日本語\nkeybind = ctrl++=text:a=b:c\nfuture-key = one\nfuture-key = two")

@@ -218,7 +218,6 @@ public extension RDMachine {
     }
 
     private static func computeRegionCode(in trimmed: String) -> String? {
-
         // 1. Existing flag emoji embedded directly in the label
         if let embedded = extractRegionCodeFromFlagEmoji(in: trimmed) {
             return embedded
@@ -286,7 +285,6 @@ public extension RDMachine {
     }
 
     private static func computeRegionCode(inHost cleaned: String) -> String? {
-
         let labels = cleaned.split(separator: ".").map(String.init)
         guard !labels.isEmpty else { return nil }
 

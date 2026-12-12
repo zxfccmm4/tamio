@@ -59,7 +59,7 @@ class MenubarTool {
 
         @MainActor func createStatusItem() -> MenubarStatusItem? {
             let machine = TamioStore.shared.machineGroup[machine]
-            let identity = self.identity.map { TamioStore.shared.identityGroup[$0] }
+            let identity = identity.map { TamioStore.shared.identityGroup[$0] }
             // Callers validate these invariants and present errors already;
             // degrade gracefully instead of crashing the whole app.
             guard machine.isNotPlaceholder(), machine.signsInWithoutCredentials || identity?.hasCredentials == true else {

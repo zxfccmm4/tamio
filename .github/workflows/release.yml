@@ -39,6 +39,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Cache SwiftPM packages and Sparkle
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            DerivedData/SourcePackages
+            External/Sparkle
+          key: ${{ runner.os }}-upstream-rel-spm-${{ hashFiles('**/Package.swift', '**/Package.resolved', 'Workflow/Scripts/sparkle.sh') }}
+          restore-keys: |
+            ${{ runner.os }}-upstream-rel-spm-
+
       - name: Check the tag against the app's version
         if: env.IS_TAG == 'true'
         run: |

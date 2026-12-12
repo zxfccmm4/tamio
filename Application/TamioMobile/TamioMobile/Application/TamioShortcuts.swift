@@ -119,11 +119,11 @@ enum TamioShortcutError: Error, CustomLocalizedStringResourceConvertible {
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .serverNotFound:
-            return "The selected server could not be found."
+            "The selected server could not be found."
         case .sessionNotFound:
-            return "The selected terminal session is no longer open."
+            "The selected terminal session is no longer open."
         case let .connectionFailed(reason):
-            return "Could not connect to the server: \(reason)"
+            "Could not connect to the server: \(reason)"
         }
     }
 }

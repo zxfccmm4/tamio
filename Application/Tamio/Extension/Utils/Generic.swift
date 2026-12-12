@@ -7,16 +7,16 @@
 
 import AppKit
 import Foundation
-import TamioModule
 import SwiftUI
+import TamioModule
 
 /// Presents SwiftUI content as a sheet on the main window from code that
 /// has no view to hang a `.sheet` on (router actions, menu bar).
 enum SheetPresenter {
     @MainActor
-    static func present<Content: View>(
+    static func present(
         size: CGSize? = nil,
-        @ViewBuilder content: @escaping (_ dismiss: @escaping () -> Void) -> Content
+        @ViewBuilder content: @escaping (_ dismiss: @escaping () -> Void) -> some View
     ) {
         guard let parent = Mac.mainWindow else { return }
         weak var sheet: NSWindow?

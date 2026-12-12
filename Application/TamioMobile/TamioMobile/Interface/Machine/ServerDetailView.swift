@@ -217,7 +217,7 @@ private struct DetailOverviewTab: View {
                     }
                 }
 
-                if showNotes && showRenewal {
+                if showNotes, showRenewal {
                     Divider()
                 }
 
@@ -237,7 +237,7 @@ private struct DetailOverviewTab: View {
         }
     }
 
-    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    private func card(@ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             content()
         }
@@ -513,7 +513,7 @@ private struct DetailOverviewTab: View {
     private func compactCount(_ value: Int) -> String {
         let number = Double(value)
         if number >= 1_000_000 { return String(format: "%.1fM", number / 1_000_000) }
-        if number >= 1_000 { return String(format: "%.1fK", number / 1_000) }
+        if number >= 1000 { return String(format: "%.1fK", number / 1000) }
         return "\(value)"
     }
 }

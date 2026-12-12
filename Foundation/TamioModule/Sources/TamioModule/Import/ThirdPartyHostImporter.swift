@@ -232,8 +232,7 @@ public enum ThirdPartyHostImporter {
         var records: [ImportedHostRecord] = []
         for item in arr {
             let proto = (item["session.protocol"] as? String)?.lowercased() ?? "ssh"
-            guard proto.isEmpty || proto == "ssh" else { continue }
-            guard let target = (item["session.target"] as? String)?.trimmingCharacters(in: .whitespaces), !target.isEmpty else { continue }
+            guard proto.isEmpty || proto == "ssh", let target = (item["session.target"] as? String)?.trimmingCharacters(in: .whitespaces), !target.isEmpty else { continue }
             let (parsedUser, parsedHost) = splitUserAtHost(target)
             let user = (item["session.user"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? parsedUser ?? RDMachine.defaultUsername
             let port = intValue(item["session.port"]) ?? 22

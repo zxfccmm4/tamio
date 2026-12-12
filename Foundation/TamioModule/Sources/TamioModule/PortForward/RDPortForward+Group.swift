@@ -1,5 +1,5 @@
 //
-//  File.swift
+//  RDPortForward+Group.swift
 //
 //
 //  Created by Lakr Aream on 2022/3/10.
@@ -7,7 +7,7 @@
 
 import Foundation
 
-public struct RDPortForwardGroup: Codable, Identifiable, Equatable, RDGroup {
+public struct RDPortForwardGroup: Codable, Identifiable, Equatable, Sendable, RDGroup {
     public typealias AssociatedType = RDPortForward
 
     public var id = UUID()

@@ -3,8 +3,8 @@
 //  TamioModuleTests
 //
 
-@testable import TamioModule
 import CryptoKit
+@testable import TamioModule
 import XCTest
 
 /// A device as sync sees it: its items, what it last knew, and its passphrase.

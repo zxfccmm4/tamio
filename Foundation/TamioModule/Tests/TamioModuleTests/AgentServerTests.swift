@@ -83,10 +83,10 @@ final class AgentServerTests: XCTestCase {
             ("list_sessions", [:]),
         ]
         for (tool, arguments) in reads {
-            assertNoSecret(await call("tools/call", ["name": .string(tool), "arguments": arguments]))
+            await assertNoSecret(call("tools/call", ["name": .string(tool), "arguments": arguments]))
         }
-        assertNoSecret(await call("resources/read", ["uri": "tamio://hosts"]))
-        assertNoSecret(await call("tools/list"))
+        await assertNoSecret(call("resources/read", ["uri": "tamio://hosts"]))
+        await assertNoSecret(call("tools/list"))
     }
 
     func testHostsCarryTheirConnectionDetails() async {
@@ -205,6 +205,7 @@ final class AgentServerTests: XCTestCase {
                 requested.append(machine)
                 return ["cpuPercent": .number(12.5)]
             }
+
             func isForwarding(_: RDPortForward.ID) -> Bool { false }
             func startForward(_: RDPortForward.ID) {}
             func stopForward(_: RDPortForward.ID) {}
@@ -259,6 +260,7 @@ final class AgentServerTests: XCTestCase {
                 asked.append(request)
                 return allow
             }
+
             func prepareMetrics(for _: [RDMachine.ID]) {}
             func metrics(for _: RDMachine.ID) async -> JSONValue? { nil }
             func isForwarding(_: RDPortForward.ID) -> Bool { false }

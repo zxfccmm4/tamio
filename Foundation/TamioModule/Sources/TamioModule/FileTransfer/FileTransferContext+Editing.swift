@@ -52,8 +52,9 @@ public enum RemoteTextFileError: LocalizedError, Equatable {
         case .notConnected:
             return String(localized: "Not connected to the server.")
         case let .tooLarge(bytes, limit):
-            let formatter = ByteCountFormatter()
-            return String(localized: "This file is \(formatter.string(fromByteCount: bytes)); files up to \(formatter.string(fromByteCount: limit)) open in the editor. Download it instead.")
+            let formattedBytes = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+            let formattedLimit = ByteCountFormatter.string(fromByteCount: limit, countStyle: .file)
+            return String(localized: "This file is \(formattedBytes); files up to \(formattedLimit) open in the editor. Download it instead.")
         case .notText:
             return String(localized: "This file isn't UTF-8 text, so it can't be edited here. Download it instead.")
         case .remoteModified:

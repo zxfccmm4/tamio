@@ -9,19 +9,19 @@
 //
 
 import Foundation
-#if canImport(FoundationModels)
-import FoundationModels
-#endif
 import Observation
+#if canImport(FoundationModels)
+    import FoundationModels
+#endif
 
 #if canImport(FoundationModels)
-@available(macOS 26.0, iOS 26.0, *)
-private final class OnDeviceToolsHolder {
-    let factory: @MainActor (AssistantConversation) -> [any FoundationModels.Tool]
-    init(_ factory: @escaping @MainActor (AssistantConversation) -> [any FoundationModels.Tool]) {
-        self.factory = factory
+    @available(macOS 26.0, iOS 26.0, *)
+    private final class OnDeviceToolsHolder {
+        let factory: @MainActor (AssistantConversation) -> [any FoundationModels.Tool]
+        init(_ factory: @escaping @MainActor (AssistantConversation) -> [any FoundationModels.Tool]) {
+            self.factory = factory
+        }
     }
-}
 #endif
 
 @MainActor
@@ -33,7 +33,12 @@ public final class AssistantManager {
     public let templateStore: AssistantChatTemplateStore
     public let mcpService: AssistantMCPService
 
-    public private(set) var conversations: [AssistantConversation] = []
+    public private(set) var conversations: [AssistantConversation] = [] {
+        didSet {
+            rebuildConversationIndex()
+        }
+    }
+
     public private(set) var activeConversationID: UUID
     public private(set) var executingConversationIDs: Set<UUID> = []
 
@@ -173,19 +178,19 @@ public final class AssistantManager {
     }
 
     #if canImport(FoundationModels)
-    @available(macOS 26.0, iOS 26.0, *)
-    public func setOnDeviceToolsProvider(
-        _ provider: @escaping @MainActor (AssistantConversation) -> [any FoundationModels.Tool]
-    ) {
-        onDeviceToolsBox = OnDeviceToolsHolder(provider)
-    }
+        @available(macOS 26.0, iOS 26.0, *)
+        public func setOnDeviceToolsProvider(
+            _ provider: @escaping @MainActor (AssistantConversation) -> [any FoundationModels.Tool]
+        ) {
+            onDeviceToolsBox = OnDeviceToolsHolder(provider)
+        }
 
-    @available(macOS 26.0, iOS 26.0, *)
-    internal func resolveOnDeviceTools(for conversationID: UUID) -> [any FoundationModels.Tool] {
-        guard let holder = onDeviceToolsBox as? OnDeviceToolsHolder else { return [] }
-        let conv = conversation(id: conversationID) ?? activeConversation
-        return holder.factory(conv)
-    }
+        @available(macOS 26.0, iOS 26.0, *)
+        func resolveOnDeviceTools(for conversationID: UUID) -> [any FoundationModels.Tool] {
+            guard let holder = onDeviceToolsBox as? OnDeviceToolsHolder else { return [] }
+            let conv = conversation(id: conversationID) ?? activeConversation
+            return holder.factory(conv)
+        }
     #endif
 
     public struct ContextUsageSnapshot: Equatable, Sendable {
@@ -224,6 +229,9 @@ public final class AssistantManager {
     private let diskStore: AssistantConversationDiskStore
     private let remoteClient: RemoteLLMClient
     private var sessions: [UUID: AssistantSession] = [:]
+    @ObservationIgnored private var sessionAccessOrder: [UUID] = []
+    @ObservationIgnored private var conversationIndexByID: [UUID: Int] = [:]
+    private static let maxCachedSessions = 12
     private var draftBuffer: [UUID: String] = [:]
     private var draftAttachmentsBuffer: [UUID: [AssistantAttachment]] = [:]
     @ObservationIgnored private var draftPersistTask: Task<Void, Never>?
@@ -279,30 +287,30 @@ public final class AssistantManager {
         )
 
         let ns = configuration.storageNamespace
-        self.crossSessionMemoryKey = "\(ns).crossSessionMemory"
-        self.autoCompactContextKey = "\(ns).autoCompactContext"
-        self.contextBudgetKey = "\(ns).contextTokenBudget"
-        self.inlineActivityStepsKey = "\(ns).inlineActivitySteps"
-        self.enabledToolGroupsKey = "\(ns).enabledToolGroups"
-        self.composerSendBehaviorKey = "\(ns).composerSendBehavior"
-        self.hapticStrengthKey = "\(ns).hapticStrength"
-        self.lastActiveHapticStrengthKey = "\(ns).lastActiveHapticStrength"
-        self.pasteLargeTextAsAttachmentKey = "\(ns).pasteLargeTextAsAttachment"
-        self.largeTextPasteThresholdKey = "\(ns).largeTextPasteThreshold"
-        self.additionalSystemPromptKey = "\(ns).additionalSystemPrompt"
-        self.includeDynamicSystemInfoKey = "\(ns).includeDynamicSystemInfo"
+        crossSessionMemoryKey = "\(ns).crossSessionMemory"
+        autoCompactContextKey = "\(ns).autoCompactContext"
+        contextBudgetKey = "\(ns).contextTokenBudget"
+        inlineActivityStepsKey = "\(ns).inlineActivitySteps"
+        enabledToolGroupsKey = "\(ns).enabledToolGroups"
+        composerSendBehaviorKey = "\(ns).composerSendBehavior"
+        hapticStrengthKey = "\(ns).hapticStrength"
+        lastActiveHapticStrengthKey = "\(ns).lastActiveHapticStrength"
+        pasteLargeTextAsAttachmentKey = "\(ns).pasteLargeTextAsAttachment"
+        largeTextPasteThresholdKey = "\(ns).largeTextPasteThreshold"
+        additionalSystemPromptKey = "\(ns).additionalSystemPrompt"
+        includeDynamicSystemInfoKey = "\(ns).includeDynamicSystemInfo"
 
-        self.crossSessionMemoryEnabled = defaults.object(forKey: crossSessionMemoryKey) as? Bool ?? true
-        self.autoCompactContextEnabled = defaults.object(forKey: autoCompactContextKey) as? Bool ?? true
+        crossSessionMemoryEnabled = defaults.object(forKey: crossSessionMemoryKey) as? Bool ?? true
+        autoCompactContextEnabled = defaults.object(forKey: autoCompactContextKey) as? Bool ?? true
         let savedBudget = defaults.integer(forKey: contextBudgetKey)
-        self.contextTokenBudget = savedBudget > 0 ? savedBudget : configuration.defaultContextTokenBudget
-        self.inlineActivityStepsEnabled = defaults.bool(forKey: inlineActivityStepsKey)
+        contextTokenBudget = savedBudget > 0 ? savedBudget : configuration.defaultContextTokenBudget
+        inlineActivityStepsEnabled = defaults.bool(forKey: inlineActivityStepsKey)
         if let rawSendBehavior = defaults.string(forKey: composerSendBehaviorKey),
            let parsed = AssistantComposerSendBehavior(rawValue: rawSendBehavior)
         {
-            self.composerSendBehavior = parsed
+            composerSendBehavior = parsed
         } else {
-            self.composerSendBehavior = configuration.defaultComposerSendBehavior
+            composerSendBehavior = configuration.defaultComposerSendBehavior
         }
         let defaultActiveStrength: AssistantHapticStrength = configuration.defaultHapticStrength.isEnabled
             ? configuration.defaultHapticStrength
@@ -311,46 +319,92 @@ public final class AssistantManager {
            let parsedLast = AssistantHapticStrength(rawValue: rawLastActive),
            parsedLast.isEnabled
         {
-            self.lastActiveHapticStrength = parsedLast
+            lastActiveHapticStrength = parsedLast
         } else {
-            self.lastActiveHapticStrength = defaultActiveStrength
+            lastActiveHapticStrength = defaultActiveStrength
         }
         if let rawHaptic = defaults.string(forKey: hapticStrengthKey),
            let parsedHaptic = AssistantHapticStrength(rawValue: rawHaptic)
         {
-            self.hapticStrength = parsedHaptic
+            hapticStrength = parsedHaptic
             if parsedHaptic.isEnabled {
-                self.lastActiveHapticStrength = parsedHaptic
+                lastActiveHapticStrength = parsedHaptic
             }
         } else {
-            self.hapticStrength = configuration.defaultHapticStrength
+            hapticStrength = configuration.defaultHapticStrength
         }
 
-        self.pasteLargeTextAsAttachment = defaults.object(forKey: pasteLargeTextAsAttachmentKey) as? Bool ?? true
+        pasteLargeTextAsAttachment = defaults.object(forKey: pasteLargeTextAsAttachmentKey) as? Bool ?? true
         let savedThreshold = defaults.integer(forKey: largeTextPasteThresholdKey)
-        self.largeTextPasteThreshold = savedThreshold >= 128 ? savedThreshold : configuration.defaultLargeTextPasteThreshold
-        self.additionalSystemPrompt = defaults.string(forKey: additionalSystemPromptKey) ?? ""
-        self.includeDynamicSystemInfo = defaults.object(forKey: includeDynamicSystemInfoKey) as? Bool ?? true
+        largeTextPasteThreshold = savedThreshold >= 128 ? savedThreshold : configuration.defaultLargeTextPasteThreshold
+        additionalSystemPrompt = defaults.string(forKey: additionalSystemPromptKey) ?? ""
+        includeDynamicSystemInfo = defaults.object(forKey: includeDynamicSystemInfoKey) as? Bool ?? true
 
         let validGroupIDs = Set(configuration.toolGroups.map(\.id))
         if let rawGroups = defaults.stringArray(forKey: enabledToolGroupsKey) {
-            self.enabledToolGroupIDs = Set(rawGroups).intersection(validGroupIDs)
+            enabledToolGroupIDs = Set(rawGroups).intersection(validGroupIDs)
         } else {
-            self.enabledToolGroupIDs = validGroupIDs
+            enabledToolGroupIDs = validGroupIDs
         }
 
-        let loaded = self.diskStore.loadIndex()
-        if let first = Self.sorted(loaded).first {
-            self.conversations = Self.sorted(loaded)
-            self.activeConversationID = first.id
+        let sortedLoaded = Self.sorted(self.diskStore.loadIndex())
+        if let first = sortedLoaded.first {
+            conversations = sortedLoaded
+            activeConversationID = first.id
             if first.messageCount > 0 {
                 preloadSessionAsync(for: first.id)
+            } else {
+                cacheSession(makeSessionInstance(conversationID: first.id, messages: []), for: first.id)
             }
         } else {
             let initial = AssistantConversation()
-            self.conversations = [initial]
-            self.activeConversationID = initial.id
+            conversations = [initial]
+            activeConversationID = initial.id
+            cacheSession(makeSessionInstance(conversationID: initial.id, messages: []), for: initial.id)
             self.diskStore.saveIndex([initial])
+        }
+    }
+
+    private func rebuildConversationIndex() {
+        conversationIndexByID.removeAll(keepingCapacity: true)
+        conversationIndexByID.reserveCapacity(conversations.count)
+        for (idx, conv) in conversations.enumerated() {
+            conversationIndexByID[conv.id] = idx
+        }
+    }
+
+    private func cacheSession(_ session: AssistantSession, for id: UUID) {
+        sessions[id] = session
+        touchSessionAccess(id)
+        evictIdleSessionsIfNeeded()
+    }
+
+    private func touchSessionAccess(_ id: UUID) {
+        if let idx = sessionAccessOrder.firstIndex(of: id) {
+            if idx != sessionAccessOrder.count - 1 {
+                sessionAccessOrder.remove(at: idx)
+                sessionAccessOrder.append(id)
+            }
+        } else {
+            sessionAccessOrder.append(id)
+        }
+    }
+
+    private func evictIdleSessionsIfNeeded() {
+        guard sessions.count > Self.maxCachedSessions else { return }
+        var idx = 0
+        while sessions.count > Self.maxCachedSessions, idx < sessionAccessOrder.count {
+            let candidateID = sessionAccessOrder[idx]
+            if candidateID == activeConversationID
+                || executingConversationIDs.contains(candidateID)
+                || sessions[candidateID]?.isStreaming == true
+                || sessions[candidateID]?.approvalGate.hasPendingRequest == true
+            {
+                idx += 1
+                continue
+            }
+            sessionAccessOrder.remove(at: idx)
+            sessions.removeValue(forKey: candidateID)?.cancelBackgroundTasks()
         }
     }
 
@@ -373,15 +427,18 @@ public final class AssistantManager {
     }
 
     private func preloadSessionAsync(for id: UUID) {
-        guard sessions[id] == nil else { return }
+        if sessions[id] != nil {
+            touchSessionAccess(id)
+            return
+        }
         let expectsMessages = (conversation(id: id)?.messageCount ?? 0) > 0
         let created = makeSessionInstance(conversationID: id, messages: [], isLoadingMessages: expectsMessages)
-        sessions[id] = created
+        cacheSession(created, for: id)
         guard expectsMessages else { return }
         let store = diskStore
         Task { @MainActor [weak self, weak created] in
             let msgs = await store.loadMessagesAsync(for: id)
-            guard let self, let created, self.sessions[id] === created else { return }
+            guard let self, let created, sessions[id] === created else { return }
             created.hydrateMessagesFromDisk(msgs)
         }
     }
@@ -397,7 +454,10 @@ public final class AssistantManager {
     }
 
     public func conversation(id: UUID) -> AssistantConversation? {
-        conversations.first { $0.id == id }
+        if let idx = conversationIndexByID[id], idx < conversations.count, conversations[idx].id == id {
+            return conversations[idx]
+        }
+        return conversations.first { $0.id == id }
     }
 
     public func sessionIfLoaded(for id: UUID) -> AssistantSession? {
@@ -405,19 +465,30 @@ public final class AssistantManager {
     }
 
     public func session(for id: UUID) -> AssistantSession {
-        if let cached = sessions[id] { return cached }
+        if let cached = sessions[id] {
+            touchSessionAccess(id)
+            return cached
+        }
         let msgs = diskStore.loadMessages(for: id)
         let created = makeSessionInstance(conversationID: id, messages: msgs)
-        sessions[id] = created
+        cacheSession(created, for: id)
         return created
     }
 
     public var pendingApprovalConversationIDs: Set<UUID> {
-        Set(sessions.values.compactMap { $0.approvalGate.hasPendingRequest ? $0.conversationID : nil })
+        var ids = Set<UUID>()
+        for session in sessions.values where session.approvalGate.hasPendingRequest {
+            ids.insert(session.conversationID)
+        }
+        return ids
     }
 
     public var totalPendingApprovalCount: Int {
-        pendingApprovalConversationIDs.count
+        var count = 0
+        for session in sessions.values where session.approvalGate.hasPendingRequest {
+            count += 1
+        }
+        return count
     }
 
     public func hasPendingApproval(for conversationID: UUID) -> Bool {
@@ -425,8 +496,11 @@ public final class AssistantManager {
     }
 
     public var backgroundActivityCount: Int {
-        let runningOthers = executingConversationIDs.filter { $0 != activeConversationID }.count
-        let approvalOthers = pendingApprovalConversationIDs.filter { $0 != activeConversationID }.count
+        let runningOthers = executingConversationIDs.count - (executingConversationIDs.contains(activeConversationID) ? 1 : 0)
+        var approvalOthers = 0
+        for session in sessions.values where session.conversationID != activeConversationID && session.approvalGate.hasPendingRequest {
+            approvalOthers += 1
+        }
         return runningOthers + approvalOthers
     }
 
@@ -511,7 +585,7 @@ public final class AssistantManager {
         draftPersistTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
             guard !Task.isCancelled, let self else { return }
-            self.flushDraft(for: cid)
+            flushDraft(for: cid)
         }
     }
 
@@ -582,12 +656,16 @@ public final class AssistantManager {
         toolsEnabledAfter: Bool,
         selectionChanged: Bool
     ) {
-        let msgs = session(for: conversationID).messages
+        let hasMessages: Bool = if let loaded = sessionIfLoaded(for: conversationID) {
+            AssistantToolsSelectionPolicy.conversationHasMessages(loaded.messages)
+        } else {
+            (conversation(id: conversationID)?.messageCount ?? 0) > 0
+        }
         guard AssistantToolsSelectionPolicy.shouldHintToolsChange(
             toolsEnabledBefore: toolsEnabledBefore,
             toolsEnabledAfter: toolsEnabledAfter,
             selectionChanged: selectionChanged,
-            conversationHasMessages: AssistantToolsSelectionPolicy.conversationHasMessages(msgs)
+            conversationHasMessages: hasMessages
         ) else { return }
 
         toolsChangeHintTask?.cancel()
@@ -683,8 +761,8 @@ public final class AssistantManager {
         _ attachments: [AssistantAttachment],
         for conversationID: UUID? = nil
     ) -> Bool {
-        guard !activeModelCapabilities(for: conversationID).contains(.visual) else { return false }
-        return attachments.contains(where: \.requiresVisualInput)
+        guard attachments.contains(where: \.requiresVisualInput) else { return false }
+        return !activeModelCapabilities(for: conversationID).contains(.visual)
     }
 
     /// True when `attachments` contains audio clip(s) without text transcripts and the
@@ -693,8 +771,8 @@ public final class AssistantManager {
         _ attachments: [AssistantAttachment],
         for conversationID: UUID? = nil
     ) -> Bool {
-        guard !activeModelCapabilities(for: conversationID).contains(.auditory) else { return false }
-        return attachments.contains(where: \.requiresAuditoryInput)
+        guard attachments.contains(where: \.requiresAuditoryInput) else { return false }
+        return !activeModelCapabilities(for: conversationID).contains(.auditory)
     }
 
     // MARK: - Config Exchange (Export / Import)
@@ -912,19 +990,20 @@ public final class AssistantManager {
         if select,
            let current = conversation(id: activeConversationID),
            current.messageCount == 0,
-           activeSession.messages.isEmpty,
-           !activeSession.isStreaming,
            customMetadata.isEmpty
         {
-            return current
+            let loaded = sessionIfLoaded(for: activeConversationID)
+            if loaded == nil || (loaded!.messages.isEmpty && !loaded!.isStreaming) {
+                return current
+            }
         }
 
         let conv = AssistantConversation(
             pinnedSkillIDs: pinnedSkills ?? [],
             customMetadata: customMetadata
         )
-        conversations.insert(conv, at: 0)
-        conversations = Self.sorted(conversations)
+        insertUnpinnedConversation(conv)
+        cacheSession(makeSessionInstance(conversationID: conv.id, messages: []), for: conv.id)
         diskStore.saveIndex(conversations)
         if select {
             flushDraft(for: activeConversationID)
@@ -946,8 +1025,8 @@ public final class AssistantManager {
             templateSystemPrompt: template.systemPrompt,
             templateInheritDefaultPrompt: template.inheritDefaultPrompt
         )
-        conversations.insert(conv, at: 0)
-        conversations = Self.sorted(conversations)
+        insertUnpinnedConversation(conv)
+        cacheSession(makeSessionInstance(conversationID: conv.id, messages: []), for: conv.id)
         diskStore.saveIndex(conversations)
         if select {
             flushDraft(for: activeConversationID)
@@ -956,8 +1035,13 @@ public final class AssistantManager {
         return conv
     }
 
+    private func insertUnpinnedConversation(_ conv: AssistantConversation) {
+        let insertIdx = conversations.firstIndex(where: { !$0.isPinned }) ?? conversations.endIndex
+        conversations.insert(conv, at: insertIdx)
+    }
+
     public func selectConversation(_ id: UUID) {
-        guard conversations.contains(where: { $0.id == id }) else { return }
+        guard conversation(id: id) != nil else { return }
         flushDraft(for: activeConversationID)
         activeConversationID = id
         preloadSessionAsync(for: id)
@@ -1022,11 +1106,10 @@ public final class AssistantManager {
             toolsEnabled: source.toolsEnabled,
             customMetadata: source.customMetadata
         )
-        conversations.insert(cloned, at: 0)
-        conversations = Self.sorted(conversations)
+        insertUnpinnedConversation(cloned)
         diskStore.saveMessages(clonedMessages, for: cloned.id)
         diskStore.saveIndex(conversations)
-        sessions[cloned.id] = makeSessionInstance(conversationID: cloned.id, messages: clonedMessages)
+        cacheSession(makeSessionInstance(conversationID: cloned.id, messages: clonedMessages), for: cloned.id)
         flushDraft(for: activeConversationID)
         activeConversationID = cloned.id
         return cloned
@@ -1040,7 +1123,7 @@ public final class AssistantManager {
         guard case let .custom(providerId) = effectiveSelection(for: id),
               let config = resolvedProviderConfig(for: id, providerId: providerId)
         else {
-            let digest = ConversationContextBuilder.buildOnDeviceHistoryDigest(from: sourceMessages, maxChars: 2_400)
+            let digest = ConversationContextBuilder.buildOnDeviceHistoryDigest(from: sourceMessages, maxChars: 2400)
             let fresh = AssistantConversation(
                 title: source.title,
                 icon: "🗜️",
@@ -1051,17 +1134,15 @@ public final class AssistantManager {
                 customMetadata: source.customMetadata
             )
             let msg = AssistantChatMessage(role: .assistant, text: digest)
-            conversations.insert(fresh, at: 0)
-            conversations = Self.sorted(conversations)
+            insertUnpinnedConversation(fresh)
             diskStore.saveMessages([msg], for: fresh.id)
             diskStore.saveIndex(conversations)
-            sessions[fresh.id] = makeSessionInstance(conversationID: fresh.id, messages: [msg])
+            cacheSession(makeSessionInstance(conversationID: fresh.id, messages: [msg]), for: fresh.id)
             flushDraft(for: activeConversationID)
             activeConversationID = fresh.id
             return
         }
 
-        let transcript = ConversationContextBuilder.exportMarkdown(conversation: source, messages: sourceMessages)
         let fresh = AssistantConversation(
             title: source.title,
             icon: "🗜️",
@@ -1073,15 +1154,19 @@ public final class AssistantManager {
             toolsEnabled: source.toolsEnabled,
             customMetadata: source.customMetadata
         )
-        conversations.insert(fresh, at: 0)
-        conversations = Self.sorted(conversations)
+        insertUnpinnedConversation(fresh)
+        let newSession = makeSessionInstance(conversationID: fresh.id, messages: [])
+        cacheSession(newSession, for: fresh.id)
         diskStore.saveIndex(conversations)
         flushDraft(for: activeConversationID)
         activeConversationID = fresh.id
 
-        let newSession = session(for: fresh.id)
         Task { @MainActor in
-            let apiKey = await providerStore.apiKeyAsync(for: config.id)
+            async let transcriptTask = Task.detached(priority: .userInitiated) {
+                ConversationContextBuilder.exportMarkdown(conversation: source, messages: sourceMessages)
+            }.value
+            async let apiKeyTask = providerStore.apiKeyAsync(for: config.id)
+            let (transcript, apiKey) = await (transcriptTask, apiKeyTask)
             newSession.runCompressionStream(
                 sourceTitle: source.title,
                 sourceTranscript: transcript,
@@ -1092,8 +1177,11 @@ public final class AssistantManager {
     }
 
     public func deleteConversation(_ id: UUID) {
-        sessions[id]?.stopGenerating()
-        sessions.removeValue(forKey: id)
+        if let existing = sessions.removeValue(forKey: id) {
+            existing.stopGenerating()
+            existing.cancelBackgroundTasks()
+        }
+        sessionAccessOrder.removeAll { $0 == id }
         draftBuffer.removeValue(forKey: id)
         draftAttachmentsBuffer.removeValue(forKey: id)
         contextUsageCache.removeValue(forKey: id)
@@ -1108,8 +1196,10 @@ public final class AssistantManager {
             let fresh = AssistantConversation()
             conversations = [fresh]
             activeConversationID = fresh.id
+            cacheSession(makeSessionInstance(conversationID: fresh.id, messages: []), for: fresh.id)
         } else if activeConversationID == id {
             activeConversationID = conversations[0].id
+            preloadSessionAsync(for: activeConversationID)
         }
         diskStore.saveIndex(conversations)
         onExecutingSessionsChanged?(executingConversationIDs)
@@ -1118,8 +1208,10 @@ public final class AssistantManager {
     public func eraseAllConversations() {
         for (_, sess) in sessions {
             sess.stopGenerating()
+            sess.cancelBackgroundTasks()
         }
         sessions.removeAll()
+        sessionAccessOrder.removeAll()
         draftBuffer.removeAll()
         draftAttachmentsBuffer.removeAll()
         contextUsageCache.removeAll()
@@ -1132,6 +1224,7 @@ public final class AssistantManager {
         let fresh = AssistantConversation()
         conversations = [fresh]
         activeConversationID = fresh.id
+        cacheSession(makeSessionInstance(conversationID: fresh.id, messages: []), for: fresh.id)
         diskStore.saveIndex(conversations)
         onExecutingSessionsChanged?(executingConversationIDs)
     }
@@ -1140,6 +1233,20 @@ public final class AssistantManager {
         guard let conv = conversation(id: id) else { return "" }
         let msgs = session(for: id).messages
         return ConversationContextBuilder.exportMarkdown(conversation: conv, messages: msgs)
+    }
+
+    /// Exports a conversation as Markdown asynchronously without blocking `@MainActor`
+    /// or polluting the in-memory `sessions` cache for unloaded conversations.
+    public func exportMarkdownAsync(for id: UUID) async -> String {
+        guard let conv = conversation(id: id) else { return "" }
+        let msgs: [AssistantChatMessage] = if let loaded = sessionIfLoaded(for: id) {
+            loaded.messages
+        } else {
+            await diskStore.loadMessagesAsync(for: id)
+        }
+        return await Task.detached(priority: .userInitiated) {
+            ConversationContextBuilder.exportMarkdown(conversation: conv, messages: msgs)
+        }.value
     }
 
     public func searchConversationIDs(query: String) async -> Set<UUID> {
@@ -1226,9 +1333,9 @@ public final class AssistantManager {
         hasher.combine(conv.compactedSummary?.count ?? 0)
         hasher.combine(conv.effectiveToolsEnabled)
         hasher.combine(conv.effectiveMode)
-        hasher.combine(conv.pinnedSkillIDs.count)
+        hasher.combine(conv.pinnedSkillIDs.sorted())
         hasher.combine(conv.customMetadata)
-        hasher.combine(enabledToolGroupIDs.count)
+        hasher.combine(enabledToolGroupIDs.sorted())
         hasher.combine(crossSessionMemoryEnabled)
         if let extra = contextFingerprintExtraProvider?(conv) {
             hasher.combine(extra)
@@ -1243,32 +1350,43 @@ public final class AssistantManager {
         contextUsageFingerprints[conversationID] = fingerprint
         contextUsageTasks[conversationID]?.cancel()
 
-        let base = buildInstructions(for: conversationID, compactForOnDevice: false)
-        let tools = makeToolSet(for: conversationID).schemas
-        let budget = contextTokenBudget
-        let summary = conv.compactedSummary
-        let boundary = conv.compactedUpToMessageID
-
         contextUsageTasks[conversationID] = Task { @MainActor [weak self] in
-            let prepared = await Task.detached(priority: .utility) {
+            // Short debounce coalesces rapid message/tool/setting mutations before building context.
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, let self else { return }
+
+            let latestConv = conversation(id: conversationID) ?? activeConversation
+            let latestMessages = sessionIfLoaded(for: conversationID)?.messages ?? messages
+            let base = buildInstructions(for: conversationID, compactForOnDevice: false)
+            let tools = makeToolSet(for: conversationID).schemas
+            let budget = contextTokenBudget
+            let summary = latestConv.compactedSummary
+            let boundary = latestConv.compactedUpToMessageID
+
+            let worker = Task.detached(priority: .utility) {
                 ConversationContextBuilder.build(
-                    messages: messages,
+                    messages: latestMessages,
                     baseSystemPrompt: base,
                     tools: tools,
                     tokenBudget: budget,
                     compactedSummary: summary,
                     compactedUpToMessageID: boundary
                 )
-            }.value
-            guard !Task.isCancelled, let self else { return }
+            }
+            let prepared = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard !Task.isCancelled else { return }
             let snapshot = ContextUsageSnapshot(
                 usedTokens: prepared.estimatedTokens,
                 budget: budget,
                 isCompacted: prepared.didCompact,
                 didPrune: prepared.didPrune
             )
-            if self.contextUsageCache[conversationID] != snapshot {
-                self.contextUsageCache[conversationID] = snapshot
+            if contextUsageCache[conversationID] != snapshot {
+                contextUsageCache[conversationID] = snapshot
             }
         }
     }
@@ -1297,12 +1415,33 @@ public final class AssistantManager {
     }
 
     public func updateMetadata(_ id: UUID, touchUpdatedAt: Bool = false, _ mutate: (inout AssistantConversation) -> Void) {
-        guard let idx = conversations.firstIndex(where: { $0.id == id }) else { return }
-        mutate(&conversations[idx])
-        if touchUpdatedAt {
-            conversations[idx].updatedAt = Date()
+        let idx: Int
+        if let cachedIdx = conversationIndexByID[id], cachedIdx < conversations.count, conversations[cachedIdx].id == id {
+            idx = cachedIdx
+        } else if let foundIdx = conversations.firstIndex(where: { $0.id == id }) {
+            idx = foundIdx
+        } else {
+            return
         }
-        conversations = Self.sorted(conversations)
+        var updated = conversations[idx]
+        let oldPinned = updated.isPinned
+        let oldUpdatedAt = updated.updatedAt
+        mutate(&updated)
+        if touchUpdatedAt {
+            updated.updatedAt = Date()
+        }
+        if updated.isPinned == oldPinned, updated.updatedAt == oldUpdatedAt {
+            conversations[idx] = updated
+        } else {
+            var next = conversations
+            next.remove(at: idx)
+            let targetIdx = next.firstIndex { existing in
+                if updated.isPinned != existing.isPinned { return updated.isPinned }
+                return updated.updatedAt > existing.updatedAt
+            } ?? next.endIndex
+            next.insert(updated, at: targetIdx)
+            conversations = next
+        }
         diskStore.saveIndex(conversations)
     }
 
@@ -1329,7 +1468,7 @@ public final class AssistantManager {
 
     /// Freezes the base + template + additional system prompt onto `conversationID`
     /// the first time a message is sent so future global setting edits never break Prompt Caching.
-    internal func freezeSystemPromptIfNeeded(for conversationID: UUID) {
+    func freezeSystemPromptIfNeeded(for conversationID: UUID) {
         guard let conv = conversation(id: conversationID) else { return }
         let mode = conv.effectiveMode
         if let existing = conv.frozenSystemPrompt,
@@ -1350,17 +1489,16 @@ public final class AssistantManager {
             ? configuration.askModeSystemPrompt
             : configuration.agentModeSystemPrompt
 
-        var prompt: String
-        if let templatePrompt = conv.templateSystemPrompt?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !templatePrompt.isEmpty
+        var prompt: String = if let templatePrompt = conv.templateSystemPrompt?.trimmingCharacters(in: .whitespacesAndNewlines),
+                                !templatePrompt.isEmpty
         {
             if conv.templateInheritDefaultPrompt ?? true {
-                prompt = baseDefault + "\n\n" + templatePrompt
+                baseDefault + "\n\n" + templatePrompt
             } else {
-                prompt = templatePrompt
+                templatePrompt
             }
         } else {
-            prompt = baseDefault
+            baseDefault
         }
 
         let extraPrompt = additionalSystemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1374,19 +1512,25 @@ public final class AssistantManager {
         let conv = conversation(id: conversationID) ?? activeConversation
         let mode = conv.effectiveMode
 
-        var prompt: String
-        if let frozen = conv.frozenSystemPrompt,
-           !frozen.isEmpty,
-           conv.frozenSystemPromptMode == mode
+        var prompt: String = if let frozen = conv.frozenSystemPrompt,
+                                !frozen.isEmpty,
+                                conv.frozenSystemPromptMode == mode
         {
-            prompt = frozen
+            frozen
         } else {
-            prompt = composeBaseSystemPrompt(for: conv, mode: mode)
+            composeBaseSystemPrompt(for: conv, mode: mode)
         }
 
         if includeDynamicSystemInfo, !compactForOnDevice {
             let selection = effectiveSelection(for: conversationID)
-            let modelLabel = activeModelLabel(for: conversationID)
+            let modelLabel: String = switch selection {
+            case .appleIntelligence:
+                String(localized: "On-Device", bundle: .module)
+            case .applePrivateCloudCompute:
+                String(localized: "Private Cloud Compute", bundle: .module)
+            case let .custom(providerId):
+                resolvedProviderConfig(for: conversationID, providerId: providerId)?.model ?? ""
+            }
             let localeID = Locale.current.identifier
             var infoParts: [String] = []
             // Remote providers keep volatile timestamps inside per-turn user `<context>`
@@ -1418,7 +1562,7 @@ public final class AssistantManager {
 
         let skillsActive = enabledToolGroupIDs.contains(AssistantToolGroupDescriptor.skillsGroupID)
             || configuration.toolGroups.isEmpty
-        if skillsActive && conv.effectiveToolsEnabled {
+        if skillsActive, conv.effectiveToolsEnabled {
             let skillFragment = skillStore.buildSystemPromptFragment(
                 pinnedSkillIDs: conv.pinnedSkillIDs,
                 compactForOnDevice: compactForOnDevice
@@ -1438,20 +1582,35 @@ public final class AssistantManager {
     }
 
     private func recentMemorySummaries(excluding currentID: UUID, active: AssistantConversation) -> String {
-        let candidates = conversations.filter { $0.id != currentID && !($0.summary ?? "").isEmpty }
-        guard !candidates.isEmpty else { return "" }
+        var prioritized: [AssistantConversation] = []
+        var fallback: [AssistantConversation] = []
+        prioritized.reserveCapacity(12)
+        fallback.reserveCapacity(12)
 
-        let items: [AssistantConversation]
-        if let priority = crossSessionMemoryPriority {
-            let prioritized = candidates.filter { priority($0, active) }
-            let remaining = candidates.filter { !priority($0, active) }
-            items = Array((prioritized + remaining).prefix(12))
-        } else {
-            items = Array(candidates.prefix(12))
+        for conv in conversations {
+            guard conv.id != currentID, let summary = conv.summary, !summary.isEmpty else { continue }
+            if let priority = crossSessionMemoryPriority {
+                if priority(conv, active) {
+                    prioritized.append(conv)
+                    if prioritized.count >= 12 { break }
+                } else if fallback.count < 12 {
+                    fallback.append(conv)
+                }
+            } else {
+                prioritized.append(conv)
+                if prioritized.count >= 12 { break }
+            }
         }
+
+        let remainingCapacity = max(0, 12 - prioritized.count)
+        let items: [AssistantConversation] = remainingCapacity > 0 && !fallback.isEmpty
+            ? prioritized + fallback.prefix(remainingCapacity)
+            : prioritized
+        guard !items.isEmpty else { return "" }
 
         let df = Self.memoryDateFormatter
         var lines = ["Recent conversation summaries (background context only):"]
+        lines.reserveCapacity(items.count + 1)
         for (i, item) in items.enumerated() {
             lines.append("\(i + 1). [\(df.string(from: item.updatedAt))] \(item.title): \(item.summary ?? "")")
         }

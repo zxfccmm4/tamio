@@ -100,7 +100,7 @@ public final class DiagnosticLogCapture: @unchecked Sendable {
         target: String? = nil
     ) {
         let timestamp = DiagnosticLogParser.formatTimestamp(Date()).full
-        let targetTag: String = if let target, !target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let targetTag = if let target, !target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             " [target:\(target.replacingOccurrences(of: "]", with: ")"))]"
         } else {
             ""
@@ -250,7 +250,7 @@ public final class DiagnosticLogCapture: @unchecked Sendable {
                         return Darwin.write(savedOriginal, base, count)
                     }
                     let data = Data(chunk[0 ..< count])
-                    self.ingestStreamDataLocked(data, streamName: streamName)
+                    ingestStreamDataLocked(data, streamName: streamName)
                 } else {
                     break
                 }
@@ -278,11 +278,12 @@ public final class DiagnosticLogCapture: @unchecked Sendable {
     private func drainLinesLocked(buffer: inout Data, streamName: String) {
         let newline: UInt8 = 0x0A
         var output = Data()
-        while let newlineIndex = buffer.firstIndex(of: newline) {
-            let lineData = buffer.subdata(in: buffer.startIndex ..< newlineIndex)
-            buffer.removeSubrange(buffer.startIndex ... newlineIndex)
+        var cursor = buffer.startIndex
+        while cursor < buffer.endIndex, let newlineIndex = buffer[cursor...].firstIndex(of: newline) {
+            let lineSlice = buffer[cursor ..< newlineIndex]
+            cursor = buffer.index(after: newlineIndex)
 
-            let raw = String(decoding: lineData, as: UTF8.self)
+            let raw = String(decoding: lineSlice, as: UTF8.self)
                 .trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
             guard !raw.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
 
@@ -296,6 +297,9 @@ public final class DiagnosticLogCapture: @unchecked Sendable {
             if let encoded = lineToWrite.data(using: .utf8) {
                 output.append(encoded)
             }
+        }
+        if cursor > buffer.startIndex {
+            buffer.removeSubrange(buffer.startIndex ..< cursor)
         }
         if !output.isEmpty {
             appendToFileLocked(output)
@@ -313,11 +317,10 @@ public final class DiagnosticLogCapture: @unchecked Sendable {
     private func trimFileKeepingRecentHalfLocked(_ handle: FileHandle) {
         guard let allData = try? Data(contentsOf: currentURL), allData.count > 1024 else { return }
         let midpoint = allData.count / 2
-        let tailSlice: Data
-        if let nl = allData[midpoint...].firstIndex(of: 0x0A), nl + 1 < allData.endIndex {
-            tailSlice = allData.subdata(in: (nl + 1) ..< allData.endIndex)
+        let tailSlice: Data = if let nl = allData[midpoint...].firstIndex(of: 0x0A), nl + 1 < allData.endIndex {
+            allData.subdata(in: (nl + 1) ..< allData.endIndex)
         } else {
-            tailSlice = allData.suffix(allData.count / 2)
+            allData.suffix(allData.count / 2)
         }
         try? handle.truncate(atOffset: 0)
         try? handle.seek(toOffset: 0)
@@ -333,7 +336,7 @@ public final class DiagnosticLogCapture: @unchecked Sendable {
         }
         if line.count >= 19 {
             let chars = Array(line.prefix(19))
-            if chars[4] == "-", chars[7] == "-", (chars[10] == " " || chars[10] == "T"), chars[13] == ":", chars[16] == ":" {
+            if chars[4] == "-", chars[7] == "-", chars[10] == " " || chars[10] == "T", chars[13] == ":", chars[16] == ":" {
                 return true
             }
         }

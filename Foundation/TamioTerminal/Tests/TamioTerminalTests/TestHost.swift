@@ -1,6 +1,6 @@
 import GhosttyTerminal
-import XCTest
 @testable import TamioTerminal
+import XCTest
 
 #if os(macOS)
     import AppKit

@@ -7,9 +7,9 @@
 //  changes asks first.
 //
 
+import SwiftUI
 import TamioEditor
 import TamioModule
-import SwiftUI
 
 struct RemoteFileEditorView: View {
     @ObservedObject var context: FileTransferContext

@@ -27,8 +27,8 @@ public class PortForwardContext: ObservableObject, Identifiable {
         case forwardStopped = "forward stopped"
         case failedConnect = "failed connect"
         case failedAuthenticate = "failed authenticate"
-        case terminating = "terminating"
-        case terminated = "terminated"
+        case terminating
+        case terminated
     }
 
     /// Written from the lifecycle thread; views observe the backend's

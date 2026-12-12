@@ -17,7 +17,7 @@ public struct AssistantErrorRowView: View {
     @State private var copied = false
 
     public init(message: AssistantChatMessage, onRetry: (() -> Void)? = nil) {
-        self.text = message.trimmedText
+        text = message.trimmedText
         self.onRetry = onRetry
     }
 

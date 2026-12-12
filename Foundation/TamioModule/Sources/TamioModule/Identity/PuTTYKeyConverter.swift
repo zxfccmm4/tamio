@@ -344,7 +344,7 @@ private struct SSHWireReader {
     }
 
     mutating func readString() throws -> Data {
-        let len = Int(try readUInt32())
+        let len = try Int(readUInt32())
         guard len >= 0, offset + len <= data.count else { throw PuTTYKeyError.malformed(String(localized: "Invalid SSH string length")) }
         let slice = data.subdata(in: offset ..< (offset + len))
         offset += len
@@ -484,22 +484,21 @@ private enum Argon2 {
                         }
 
                         var refLane = Int(j2 % UInt64(lanes))
-                        if pass == 0 && slice == 0 { refLane = lane }
+                        if pass == 0, slice == 0 { refLane = lane }
 
-                        let refAreaSize: Int
-                        if pass == 0 {
+                        let refAreaSize: Int = if pass == 0 {
                             if slice == 0 {
-                                refAreaSize = index - 1
+                                index - 1
                             } else if refLane == lane {
-                                refAreaSize = slice * segmentLength + index - 1
+                                slice * segmentLength + index - 1
                             } else {
-                                refAreaSize = slice * segmentLength + (index == 0 ? -1 : 0)
+                                slice * segmentLength + (index == 0 ? -1 : 0)
                             }
                         } else {
                             if refLane == lane {
-                                refAreaSize = q - segmentLength + index - 1
+                                q - segmentLength + index - 1
                             } else {
-                                refAreaSize = q - segmentLength + (index == 0 ? -1 : 0)
+                                q - segmentLength + (index == 0 ? -1 : 0)
                             }
                         }
 
@@ -649,8 +648,8 @@ private enum Argon2 {
 
 private enum Blake2b {
     private static let iv: [UInt64] = [
-        0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b, 0xa54ff53a5f1d36f1,
-        0x510e527fade682d1, 0x9b05688c2b3e6c1f, 0x1f83d9abfb41bd6b, 0x5be0cd19137e2179,
+        0x6A09_E667_F3BC_C908, 0xBB67_AE85_84CA_A73B, 0x3C6E_F372_FE94_F82B, 0xA54F_F53A_5F1D_36F1,
+        0x510E_527F_ADE6_82D1, 0x9B05_688C_2B3E_6C1F, 0x1F83_D9AB_FB41_BD6B, 0x5BE0_CD19_137E_2179,
     ]
     private static let sigma: [[Int]] = [
         [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],

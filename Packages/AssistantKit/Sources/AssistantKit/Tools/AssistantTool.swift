@@ -104,16 +104,19 @@ public nonisolated struct AssistantToolOutput: Equatable, Sendable {
     }
 
     public var truncatedText: String {
-        guard text.count > Self.textLimit else { return text }
+        guard text.utf8.count > Self.textLimit,
+              let cut = text.index(text.startIndex, offsetBy: Self.textLimit, limitedBy: text.endIndex),
+              cut < text.endIndex
+        else { return text }
         return """
-        \(String(text.prefix(Self.textLimit)))…
+        \(text[..<cut])…
         [truncated output due to length exceeding \(Self.textLimit) characters]
         """
     }
 
     public var modelText: String {
         let truncated = truncatedText
-        if truncated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if truncated.allSatisfy(\.isWhitespace) {
             return isError
                 ? "Tool failed with no output."
                 : "Tool executed successfully with no output."
@@ -134,7 +137,7 @@ public nonisolated struct LLMToolSchema: Equatable, Hashable, Sendable {
     public init(name: String, description: String, inputSchema: AssistantJSONValue) {
         self.name = name
         self.description = description
-        self.inputSchemaJSON = (try? JSONEncoder().encode(inputSchema))
+        inputSchemaJSON = (try? JSONEncoder().encode(inputSchema))
             ?? Data("{\"type\":\"object\",\"properties\":{}}".utf8)
     }
 

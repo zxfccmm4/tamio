@@ -54,6 +54,7 @@ struct BackupTransferView: View {
     var body: some View {
         Form {
             // MARK: Hero Header
+
             Section {
                 VStack(spacing: 8) {
                     AppleFeatureBadge(systemImage: "arrow.up.arrow.down.circle.fill", tint: .blue, size: 58)
@@ -77,6 +78,7 @@ struct BackupTransferView: View {
             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 2, trailing: 16))
 
             // MARK: Compact 2×2 Inventory Grid
+
             Section {
                 LazyVGrid(
                     columns: [
@@ -117,6 +119,7 @@ struct BackupTransferView: View {
             .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
 
             // MARK: Export Content Selection
+
             Section {
                 Toggle(isOn: $options.includeServersAndCredentials) {
                     optionLabel("Servers & SSH Credentials", icon: "server.rack", tint: .blue)
@@ -135,6 +138,7 @@ struct BackupTransferView: View {
             }
 
             // MARK: Protection & Export Actions
+
             Section {
                 Toggle(isOn: $encryptBackup) {
                     optionLabel("Encrypt with Passphrase", icon: "lock.shield.fill", tint: .green)
@@ -189,6 +193,7 @@ struct BackupTransferView: View {
             .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 4, trailing: 0))
 
             // MARK: Import Section
+
             Section {
                 Button {
                     presentDocumentPicker()
@@ -228,7 +233,7 @@ struct BackupTransferView: View {
                     contentType: .json,
                     defaultFilename: exportFilename
                 ) { result in
-                    if case .failure(let error) = result {
+                    if case let .failure(error) = result {
                         errorMessage = error.localizedDescription
                     } else {
                         presentToast(String(localized: "Backup Exported"))
@@ -380,11 +385,11 @@ private final class BackupDocumentPickerDelegate: NSObject, UIDocumentPickerDele
         self.onComplete = onComplete
     }
 
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    func documentPicker(_: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         onComplete(urls.first)
     }
 
-    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    func documentPickerWasCancelled(_: UIDocumentPickerViewController) {
         onComplete(nil)
     }
 }
@@ -413,9 +418,9 @@ struct BackupImportModalView: View {
 
     init(initialResult: TamioBackupInspectResult, onImported: @escaping () -> Void = {}) {
         switch initialResult {
-        case .needsPassphrase(let envelope):
+        case let .needsPassphrase(envelope):
             _stage = State(initialValue: .unlock(envelope))
-        case .ready(let preview):
+        case let .ready(preview):
             _stage = State(initialValue: .preview(preview))
         }
         self.onImported = onImported
@@ -424,9 +429,9 @@ struct BackupImportModalView: View {
     var body: some View {
         NavigationStack {
             switch stage {
-            case .unlock(let envelope):
+            case let .unlock(envelope):
                 unlockForm(envelope)
-            case .preview(let preview):
+            case let .preview(preview):
                 previewForm(preview)
             }
         }

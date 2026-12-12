@@ -85,14 +85,60 @@ public final class AgentActivityLog: ObservableObject {
 
     private let file: URL?
     private let writer = ActivityFileWriter()
+    private var entriesByHostCache: [String: [AgentActivity]]?
+    private var loadGeneration: UInt64 = 0
+    private var loadTask: Task<Void, Never>?
 
     public init(file: URL? = AgentActivityLog.defaultFile) {
         self.file = file
-        if let file, let data = try? Data(contentsOf: file),
-           let read = try? JSONDecoder.activity.decode([AgentActivity].self, from: data)
-        {
-            entries = read
+        guard let file else { return }
+        let generation = loadGeneration
+        loadTask = Task.detached(priority: .utility) { [weak self] in
+            guard let data = try? Data(contentsOf: file),
+                  let read = try? JSONDecoder.activity.decode([AgentActivity].self, from: data)
+            else { return }
+            await MainActor.run {
+                guard let self, self.loadGeneration == generation else { return }
+                self.applyLoadedEntries(read)
+            }
         }
+    }
+
+    /// Waits for the initial background disk load to finish, if still in flight.
+    public func ensureLoaded() async {
+        await loadTask?.value
+    }
+
+    private func applyLoadedEntries(_ loaded: [AgentActivity]) {
+        guard !loaded.isEmpty else { return }
+        if entries.isEmpty {
+            var sorted = loaded
+            sorted.sort { $0.date < $1.date }
+            if sorted.count > Self.limit {
+                sorted.removeFirst(sorted.count - Self.limit)
+            }
+            entries = sorted
+            entriesByHostCache = nil
+            return
+        }
+        var byID: [UUID: AgentActivity] = Dictionary(uniqueKeysWithValues: loaded.map { ($0.id, $0) })
+        for current in entries {
+            if let existing = byID[current.id] {
+                if current.lastChange >= existing.lastChange {
+                    byID[current.id] = current
+                }
+            } else {
+                byID[current.id] = current
+            }
+        }
+        var merged = Array(byID.values)
+        merged.sort { $0.date < $1.date }
+        if merged.count > Self.limit {
+            merged.removeFirst(merged.count - Self.limit)
+        }
+        entries = merged
+        entriesByHostCache = nil
+        save()
     }
 
     public static var defaultFile: URL? {
@@ -131,6 +177,7 @@ public final class AgentActivityLog: ObservableObject {
             grouped.steps = Array(((grouped.steps ?? []) + [entry.asStep]).suffix(Self.stepLimit))
             Self.fill(&grouped, adding: entry)
             entries[index] = grouped
+            entriesByHostCache = nil
             save()
             onRecord?(grouped)
             return
@@ -167,6 +214,7 @@ public final class AgentActivityLog: ObservableObject {
         if let index = entries.firstIndex(where: { $0.id == entry.id }) {
             guard entry.lastChange > entries[index].lastChange else { return }
             entries[index] = entry
+            entriesByHostCache = nil
             save()
             return
         }
@@ -174,14 +222,38 @@ public final class AgentActivityLog: ObservableObject {
     }
 
     private func insert(_ entry: AgentActivity) {
-        entries.append(entry)
-        entries.sort { $0.date < $1.date }
+        if let last = entries.last, entry.date >= last.date {
+            entries.append(entry)
+        } else {
+            // Binary search preserves ascending `date` order in O(log N) comparisons.
+            var low = 0
+            var high = entries.count
+            while low < high {
+                let mid = (low + high) >> 1
+                if entries[mid].date <= entry.date {
+                    low = mid + 1
+                } else {
+                    high = mid
+                }
+            }
+            entries.insert(entry, at: low)
+        }
         if entries.count > Self.limit { entries.removeFirst(entries.count - Self.limit) }
+        entriesByHostCache = nil
         save()
     }
 
     public func entries(for machine: RDMachine.ID) -> [AgentActivity] {
-        entries.filter { $0.hosts.contains(machine.uuidString) }
+        if entriesByHostCache == nil {
+            var index: [String: [AgentActivity]] = [:]
+            for entry in entries {
+                for hostID in entry.hosts {
+                    index[hostID, default: []].append(entry)
+                }
+            }
+            entriesByHostCache = index
+        }
+        return entriesByHostCache?[machine.uuidString] ?? []
     }
 
     /// When this device's log was last cleared: sync brings back nothing
@@ -193,7 +265,9 @@ public final class AgentActivityLog: ObservableObject {
     private static let clearedKey = "sb.moe.tamio.agentActivity.clearedAt"
 
     public func clear() {
+        loadGeneration &+= 1
         entries = []
+        entriesByHostCache = nil
         UserDefaults.standard.set(Date(), forKey: Self.clearedKey)
         save()
     }
@@ -223,15 +297,15 @@ private final class ActivityFileWriter: @unchecked Sendable {
         queue.async { [weak self] in
             guard let self else { return }
             while true {
-                self.lock.lock()
-                let next = self.pending
-                self.pending = nil
+                lock.lock()
+                let next = pending
+                pending = nil
                 if next == nil {
-                    self.scheduled = false
-                    self.lock.unlock()
+                    scheduled = false
+                    lock.unlock()
                     return
                 }
-                self.lock.unlock()
+                lock.unlock()
                 if let next, let data = try? JSONEncoder.activity.encode(next.entries) {
                     try? data.write(to: next.url, options: .atomic)
                 }

@@ -9,8 +9,11 @@
 
 #import "TSEventLoop.h"
 #import "Constructor.h"
+#import <stdatomic.h>
 
-@interface TSEventLoop ()
+@interface TSEventLoop () {
+    _Atomic(bool) _wakePending;
+}
 
 @property (nonatomic, nullable, strong) NSThread *associatedThread;
 @property (nonatomic, nullable, strong) NSRunLoop *associatedRunLoop;
@@ -29,7 +32,7 @@
         _parent = parent;
         _loopDestroyed = NO;
         _associatedCFRunLoop = NULL;
-        nsremoteshell_activity_begin();
+        atomic_init(&_wakePending, false);
         _associatedThread = [[NSThread alloc] initWithTarget:self
                                                     selector:@selector(associatedThreadHandler)
                                                       object:NULL];
@@ -59,13 +62,25 @@
 }
 
 - (void)explicitRequestHandle {
+    bool expected = false;
+    if (!atomic_compare_exchange_strong(&_wakePending, &expected, true)) {
+        return;
+    }
     NSPort *port = nil;
     @synchronized (self) {
-        if (_loopDestroyed) { return; }
+        if (_loopDestroyed) {
+            atomic_store(&_wakePending, false);
+            return;
+        }
         port = self.associatedPort;
     }
-    if (!port) { return; }
-    [port sendBeforeDate:[[NSDate alloc] init]
+    if (!port) {
+        // Thread has not finished attaching its port yet; it will run an
+        // initial pass on startup so clear the flag so later wakeups fire.
+        atomic_store(&_wakePending, false);
+        return;
+    }
+    [port sendBeforeDate:[NSDate date]
               components:NULL
                     from:NULL
                 reserved:NO];
@@ -87,12 +102,16 @@
         port.delegate = self;
         [runLoop addPort:port forMode:NSRunLoopCommonModes];
 
-        NSTimer *timer = [[NSTimer alloc] initWithFireDate:[[NSDate alloc] init]
-                                                  interval:0.1
+        // Low-frequency housekeeping timer for keepalives and channel timeouts.
+        // All active socket I/O and control requests wake the loop immediately
+        // via dispatch sources and explicitRequestHandle instead of 10 Hz polling.
+        NSTimer *timer = [[NSTimer alloc] initWithFireDate:[NSDate date]
+                                                  interval:1.0
                                                     target:self
                                                   selector:@selector(associatedLoopHandler)
                                                   userInfo:NULL
                                                    repeats:YES];
+        timer.tolerance = 0.2;
         [runLoop addTimer:timer forMode:NSRunLoopCommonModes];
 
         BOOL destroyedBeforeRun = NO;
@@ -110,11 +129,13 @@
         }
 
         if (!destroyedBeforeRun) {
+            // Drain any request enqueued while the thread was still booting.
+            [self associatedLoopHandler];
             // Bound each pass instead of calling -[NSRunLoop run], which loops
             // forever even after CFRunLoopStop if any source or timer remains.
             while (![self isLoopDestroyed]) {
                 @autoreleasepool {
-                    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.25, false);
+                    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1.0, false);
                 }
             }
         }
@@ -126,12 +147,8 @@
         [runLoop removePort:port forMode:NSRunLoopCommonModes];
         [port invalidate];
 
-        BOOL shouldEndActivity = NO;
         @synchronized (self) {
-            if (!_loopDestroyed) {
-                _loopDestroyed = YES;
-                shouldEndActivity = YES;
-            }
+            _loopDestroyed = YES;
             self.associatedTimer = nil;
             self.associatedPort = nil;
             self.associatedRunLoop = nil;
@@ -140,9 +157,6 @@
                 CFRelease(_associatedCFRunLoop);
                 _associatedCFRunLoop = NULL;
             }
-        }
-        if (shouldEndActivity) {
-            nsremoteshell_activity_end();
         }
         NSRLog(@"thread %@ exiting", [[NSThread currentThread] name]);
     }
@@ -154,6 +168,9 @@
 }
 
 - (void)associatedLoopHandler {
+    // Clear before servicing so any wakeup arriving while handleRequestsIfNeeded
+    // is running triggers another pass instead of being coalesced away.
+    atomic_store(&_wakePending, false);
     if ([self isLoopDestroyed]) {
         return;
     }
@@ -174,29 +191,17 @@
     }
 #endif
     [parent handleRequestsIfNeeded];
-    if ([self isLoopDestroyed]) {
-        return;
-    }
-    // the timer above wakes this handler about 10 times a second and
-    // port messages add extra runs on top; the nap throttles back to
-    // back housekeeping so a busy session can not spin a whole core
-    usleep(20000);
 }
 
 - (void)destroyLoop {
-    BOOL shouldEndActivity = NO;
     CFRunLoopRef cfRunLoop = NULL;
     @synchronized (self) {
         if (!_loopDestroyed) {
             _loopDestroyed = YES;
-            shouldEndActivity = YES;
         }
         if (_associatedCFRunLoop != NULL) {
             cfRunLoop = (CFRunLoopRef)CFRetain(_associatedCFRunLoop);
         }
-    }
-    if (shouldEndActivity) {
-        nsremoteshell_activity_end();
     }
     if (cfRunLoop != NULL) {
         CFRunLoopStop(cfRunLoop);

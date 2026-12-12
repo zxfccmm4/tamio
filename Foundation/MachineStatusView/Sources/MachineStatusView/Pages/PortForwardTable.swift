@@ -158,7 +158,7 @@ private struct PortForwardRow<Context: View>: View {
     }
 
     var orientationTag: some View {
-        let label: String = switch forward.forwardOrientation {
+        let label = switch forward.forwardOrientation {
         case .listenLocal: String(localized: "Listen local")
         case .listenRemote: String(localized: "Listen remote")
         case .dynamicSocks5: String(localized: "SOCKS5 (-D)")

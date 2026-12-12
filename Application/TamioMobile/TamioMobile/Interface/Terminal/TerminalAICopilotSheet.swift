@@ -297,15 +297,14 @@ struct TerminalAICopilotSheet: View {
         let transcript = await Task.detached(priority: .userInitiated) {
             term.readTranscript().trimmingCharacters(in: .whitespacesAndNewlines)
         }.value
-        let screen: String
-        if !transcript.isEmpty {
-            screen = transcript
+        let screen: String = if !transcript.isEmpty {
+            transcript
         } else {
-            screen = (term.readViewportText() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            (term.readViewportText() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         }
         guard !screen.isEmpty else { return nil }
         let (attachment, redactionCount) = await Task.detached(priority: .userInitiated) {
-            let tail = String(screen.suffix(24_000))
+            let tail = String(screen.suffix(24000))
             let redacted = SecretRedactor.redactIfEnabled(tail)
             let lineCount = redacted.text.components(separatedBy: .newlines).count
             let subtitle = redacted.didRedact
@@ -378,11 +377,11 @@ private struct MobileLiveSSHOperationStripHost: View {
         let activeOp = session.approvalGate.hasPendingRequest ? nil : session.activeSSHOperation
         Group {
             if let op = activeOp {
-                let stripBg: Color = Color.accentColor.opacity(0.08)
+                let stripBg = Color.accentColor.opacity(0.08)
                 VStack(spacing: 0) {
                     HStack(alignment: .top, spacing: 8) {
                         ZStack {
-                            if !reduceMotion && scenePhase == .active {
+                            if !reduceMotion, scenePhase == .active {
                                 Circle()
                                     .fill(Color.accentColor.opacity(0.28))
                                     .frame(width: 14, height: 14)

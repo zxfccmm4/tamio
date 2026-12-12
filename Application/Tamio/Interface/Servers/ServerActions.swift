@@ -6,9 +6,9 @@
 //
 
 import MachineStatusView
+import SwiftUI
 import TamioDesign
 import TamioModule
-import SwiftUI
 
 enum ServerActions {
     @MainActor
@@ -94,9 +94,9 @@ enum ServerActions {
     }
 }
 
+@MainActor
 extension ServerTool {
     /// Shows this tool for the server, reusing a session that is already open.
-    @MainActor
     func show(_ machine: RDMachine.ID) {
         let router = AppRouter.shared
         switch self {
@@ -112,10 +112,11 @@ extension ServerTool {
     }
 }
 
+@MainActor
 extension ServerActionHandlers {
     /// What the shared server views do on the Mac: routes, dialogs, the
     /// pasteboard.
-    @MainActor static var mac: ServerActionHandlers {
+    static var mac: ServerActionHandlers {
         ServerActionHandlers(
             openTerminal: { ServerTool.terminal.show($0) },
             openTerminalRunning: { AppRouter.shared.openTerminal(machine: $0, initialCommand: $1) },

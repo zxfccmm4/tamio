@@ -57,21 +57,48 @@ public nonisolated struct AssistantToolSet: Sendable {
     /// Resolves a model's `LLMToolCall` against the frozen tool snapshot.
     public func resolve(_ call: LLMToolCall) -> ResolvedCall? {
         guard let entry = entry(named: call.name) else { return nil }
-        let rawJSON = call.argumentsJSON.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let rawJSON = call.argumentsJSON.allSatisfy(\.isWhitespace)
             ? "{}"
             : call.argumentsJSON
-        let split: (arguments: String, reason: String?)
-        if entry.carriesInjectedReason {
-            split = AssistantToolReason.split(rawJSON)
+
+        let cleanedArgs: String
+        let reason: String?
+        if let data = rawJSON.data(using: .utf8),
+           var dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        {
+            if let rawReason = dict[AssistantToolReason.key] as? String {
+                let trimmed = rawReason.trimmingCharacters(in: .whitespacesAndNewlines)
+                reason = trimmed.isEmpty ? nil : trimmed
+            } else {
+                reason = nil
+            }
+            var mutated = false
+            if entry.carriesInjectedReason, dict.removeValue(forKey: AssistantToolReason.key) != nil {
+                mutated = true
+            }
+            let beforeCount = dict.count
+            if dict.values.contains(where: { $0 is NSNull }) {
+                dict = dict.filter { !($0.value is NSNull) }
+                mutated = mutated || dict.count != beforeCount
+            }
+            if mutated,
+               let out = try? JSONSerialization.data(withJSONObject: dict, options: [.sortedKeys]),
+               let str = String(data: out, encoding: .utf8)
+            {
+                cleanedArgs = str
+            } else {
+                cleanedArgs = rawJSON
+            }
         } else {
-            split = (rawJSON, AssistantToolReason.reason(in: rawJSON))
+            reason = nil
+            cleanedArgs = rawJSON
         }
-        let cleanedArgs = Self.stripNullValues(from: split.arguments)
+
         let order = AssistantToolArgumentOrder.order(schema: entry.tool.argumentOrder, arguments: rawJSON)
         return ResolvedCall(
             tool: entry.tool,
             arguments: AssistantToolArguments(json: cleanedArgs),
-            reason: split.reason,
+            reason: reason,
             argumentOrder: order,
             rawArgumentsJSON: rawJSON
         )

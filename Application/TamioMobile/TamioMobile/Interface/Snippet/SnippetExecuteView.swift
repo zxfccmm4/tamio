@@ -6,8 +6,8 @@
 //
 
 import NSRemoteShell
-import TamioModule
 import SwiftUI
+import TamioModule
 import TamioTerminal
 
 struct SnippetExecuteView: View {
@@ -90,31 +90,29 @@ struct SnippetExecuteView: View {
     }
 
     var header: some View {
-        Group {
-            VStack(alignment: .leading, spacing: 5) {
-                if context.running.isEmpty {
-                    Image(
-                        systemName: context.hasError
-                            ? "checkmark.circle.trianglebadge.exclamationmark" : "checkmark.circle.fill"
-                    )
-                    .foregroundColor(
-                        context.hasError
-                            ? .orange : .green
-                    )
-                    .font(.system(.headline, design: .rounded))
-                    .frame(maxWidth: .infinity)
-                } else {
-                    runningItems
-                }
-                ProgressView(
-                    context.running.isEmpty ? String(localized: "Execution Complete") : String(localized: "Execution In Progress"),
-                    value: context.completedProgress,
-                    total: context.totalProgress
+        VStack(alignment: .leading, spacing: 5) {
+            if context.running.isEmpty {
+                Image(
+                    systemName: context.hasError
+                        ? "checkmark.circle.trianglebadge.exclamationmark" : "checkmark.circle.fill"
                 )
-                .animation(.interactiveSpring(), value: context.completedProgress)
+                .foregroundColor(
+                    context.hasError
+                        ? .orange : .green
+                )
                 .font(.system(.headline, design: .rounded))
                 .frame(maxWidth: .infinity)
+            } else {
+                runningItems
             }
+            ProgressView(
+                context.running.isEmpty ? String(localized: "Execution Complete") : String(localized: "Execution In Progress"),
+                value: context.completedProgress,
+                total: context.totalProgress
+            )
+            .animation(.interactiveSpring(), value: context.completedProgress)
+            .font(.system(.headline, design: .rounded))
+            .frame(maxWidth: .infinity)
         }
         .animation(.interactiveSpring(), value: context.running)
         .padding()

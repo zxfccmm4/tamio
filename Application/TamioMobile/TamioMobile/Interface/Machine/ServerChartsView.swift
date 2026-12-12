@@ -225,7 +225,7 @@ struct DetailChartsTab: View {
             VStack(alignment: .leading, spacing: 12) {
                 statusStrip
 
-                if !session.status.hasData && model.samples.isEmpty {
+                if !session.status.hasData, model.samples.isEmpty {
                     HStack(spacing: 10) {
                         ProgressView()
                         Text("Loading metrics…")
@@ -283,7 +283,7 @@ struct DetailChartsTab: View {
     }
 
     private func gridColumns(for width: CGFloat) -> [GridItem] {
-        let count: Int = if width >= 960 {
+        let count = if width >= 960 {
             3
         } else if width >= 620 {
             2
@@ -849,7 +849,6 @@ private struct AnimatedTelemetryCard: View {
         }
     }
 
-    @ViewBuilder
     private var legendItems: some View {
         ForEach(series) { line in
             let displayValue = displayedValue(for: line)
@@ -916,8 +915,8 @@ private struct AnimatedTelemetryCard: View {
         if bytesPerSec >= 1_000_000 {
             return String(format: "%.1f MB", bytesPerSec / 1_000_000)
         }
-        if bytesPerSec >= 1_000 {
-            return String(format: "%.1f KB", bytesPerSec / 1_000)
+        if bytesPerSec >= 1000 {
+            return String(format: "%.1f KB", bytesPerSec / 1000)
         }
         return "\(Int(bytesPerSec.rounded())) B"
     }
@@ -962,7 +961,7 @@ private struct AnimatedTelemetryCard: View {
     }
 
     private func niceByteCeiling(_ peak: Double) -> Double {
-        guard peak > 1 else { return 1_000 }
+        guard peak > 1 else { return 1000 }
         return niceCeiling(peak * 1.2)
     }
 }
@@ -976,7 +975,7 @@ private struct LiveStatusBeacon: View {
 
     var body: some View {
         ZStack {
-            if active && !reduceMotion {
+            if active, !reduceMotion {
                 Circle()
                     .fill(Color.green.opacity(pulse ? 0 : 0.45))
                     .frame(width: 12, height: 12)

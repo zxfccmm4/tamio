@@ -33,7 +33,10 @@ void nsremoteshell_activity_begin(void) {
     @synchronized ([NSProcessInfo class]) {
         activityCount += 1;
         if (activityCount == 1 && !activity) {
-            activity = [[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityLatencyCritical reason:@"NSRemoteShell is latency critical"];
+            // Disables App Nap so active SSH channels and port forwards keep
+            // timely wakeups without forcing high-power latency-critical CPU
+            // states or blocking idle system sleep when nothing is running.
+            activity = [[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep reason:@"NSRemoteShell active session"];
         }
     }
 }

@@ -161,11 +161,10 @@ public struct RXFlowLayout: Layout {
     public func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         var y = bounds.minY
         for row in arrange(width: bounds.width, subviews: subviews) {
-            var x: CGFloat
-            switch alignment {
-            case .trailing: x = bounds.maxX - row.width
-            case .center: x = bounds.minX + (bounds.width - row.width) / 2
-            default: x = bounds.minX
+            var x: CGFloat = switch alignment {
+            case .trailing: bounds.maxX - row.width
+            case .center: bounds.minX + (bounds.width - row.width) / 2
+            default: bounds.minX
             }
             for index in row.indices {
                 let size = subviews[index].sizeThatFits(.unspecified)
@@ -214,7 +213,7 @@ public struct RXChip: View {
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ title: S, isOn: Bool, action: @escaping () -> Void) {
+    public init(_ title: some StringProtocol, isOn: Bool, action: @escaping () -> Void) {
         self.title = Text(verbatim: String(title))
         self.isOn = isOn
         self.action = action
@@ -261,9 +260,9 @@ public extension View {
 /// Caps section header for grouped lists.
 public struct RXSectionHeader: View {
     let label: CapsLabel
-    public init(_ title: LocalizedStringKey) { self.label = CapsLabel(title) }
+    public init(_ title: LocalizedStringKey) { label = CapsLabel(title) }
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ title: S) { self.label = CapsLabel(title) }
+    public init(_ title: some StringProtocol) { label = CapsLabel(title) }
     public var body: some View {
         label
             .textCase(nil)

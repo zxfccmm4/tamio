@@ -7,9 +7,9 @@
 
 import Combine
 import MachineStatusView
+import SwiftUI
 import TamioModule
 import TamioTerminal
-import SwiftUI
 
 enum Route: Hashable {
     case home
@@ -41,6 +41,7 @@ final class AppRouter: ObservableObject {
             }
         }
     }
+
     /// The page each server (or Quick Connect terminal) showed last, so its
     /// sidebar row returns to the same tool.
     private var lastRoute: [SessionOwner: Route] = [:]
@@ -52,6 +53,7 @@ final class AppRouter: ObservableObject {
         let open = terminals(of: owner)
         return open.first { $0.id == lastTerminal[owner] } ?? open.first
     }
+
     /// The last page that is not a session; closing a session returns here.
     private(set) var lastPlace: Route = .home
     /// The sidebar is shown. Changed through `toggleSidebar()`, which moves
@@ -64,6 +66,7 @@ final class AppRouter: ObservableObject {
         SidebarSlide.shared.begin()
         withAnimation(SidebarSlide.animation) { sidebarOpen.toggle() }
     }
+
     /// The server editor panel at the trailing edge of the window: a new
     /// server, or one being edited. Nil when the panel is closed.
     @Published var serverEditor: ServerEditorTarget?
@@ -72,6 +75,7 @@ final class AppRouter: ObservableObject {
         get { serverEditor == .new }
         set { serverEditor = newValue ? .new : nil }
     }
+
     /// Presents the Apple-native What's New sheet in the main window.
     @Published var presentWhatsNew = false
     /// Settings category to show when Settings opens.
@@ -109,8 +113,8 @@ final class AppRouter: ObservableObject {
     ) where Element.ID == UUID {
         publisher
             .sink { [weak self] sessions in
-                guard let self, let id = routeID(self.route) else { return }
-                if !sessions.contains(where: { $0.id == id }) { self.route = self.lastPlace }
+                guard let self, let id = routeID(route) else { return }
+                if !sessions.contains(where: { $0.id == id }) { route = lastPlace }
             }
             .store(in: &cancellables)
     }
@@ -130,9 +134,9 @@ final class AppRouter: ObservableObject {
             return
         }
         TerminalManager.shared.createSession(withMachineObject: machineObject, force: force) { [weak self] context in
-            guard let self, force || self.opensAutomatically else { return }
+            guard let self, force || opensAutomatically else { return }
             SSHFlightCoordinator.shared.launch(for: machineObject, contextID: context.id)
-            self.route = .terminal(context.id)
+            route = .terminal(context.id)
         }
     }
 
@@ -240,8 +244,8 @@ final class AppRouter: ObservableObject {
     func terminals(of owner: SessionOwner) -> [TerminalManager.Context] {
         TerminalManager.shared.sessionContexts.filter { context in
             switch owner {
-            case let .server(id): return context.remoteType == .machine && context.machine.id == id
-            case let .command(id): return context.id == id
+            case let .server(id): context.remoteType == .machine && context.machine.id == id
+            case let .command(id): context.id == id
             }
         }
     }
@@ -305,8 +309,8 @@ enum SessionOwner: Hashable {
 extension Route {
     var isSession: Bool {
         switch self {
-        case .terminal, .monitor, .transfer: return true
-        default: return false
+        case .terminal, .monitor, .transfer: true
+        default: false
         }
     }
 }

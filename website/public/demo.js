@@ -252,20 +252,54 @@
     let onscreen = true;
     cards.innerHTML = fleet.map(card).join("") + '<p class="tw-no-results" role="status" hidden>No sample servers match your search.</p>';
 
-    // Keep each button mounted so a reading never takes keyboard focus away.
+    const bindRing = (el) => ({
+      cache: el.querySelector(".cache"),
+      fill: el.querySelector(".fill"),
+      label: el.querySelector("span"),
+    });
+    const updateRing = (r, value, cache = 0) => {
+      const used = Math.min(value, 100) / 100;
+      const cached = Math.min(cache / 100, 1 - used);
+      r.cache.setAttribute("stroke-dashoffset", String(C * (1 - cached)));
+      r.cache.setAttribute("transform", `rotate(${used * 360} 20 20)`);
+      r.fill.setAttribute("stroke", usage(value));
+      r.fill.setAttribute("stroke-dashoffset", String(C * (1 - used)));
+      r.label.textContent = `${pct(value)}%`;
+    };
+    const cardEls = fleet.map((s) => {
+      const button = cards.querySelector(`[data-name="${s.name}"]`);
+      const rings = button.querySelectorAll(".tw-ring");
+      return {
+        s,
+        button,
+        cpu: bindRing(rings[0]),
+        mem: bindRing(rings[1]),
+        disk: bindRing(rings[2]),
+        searchText: `${s.name} ${s.release} ${s.ip}`.toLowerCase(),
+      };
+    });
+    const noResults = cards.querySelector(".tw-no-results");
+
+    // Keep each button and its SVG rings mounted so live ticks mutate attributes in place
+    // without rebuilding DOM nodes or disturbing keyboard focus.
     const drawCards = () => {
       cards.style.setProperty("--cols", selected ? 2 : 3);
       const query = search.value.trim().toLowerCase();
       let shown = 0;
-      fleet.forEach((s) => {
-        const button = cards.querySelector(`[data-name="${s.name}"]`);
-        button.classList.toggle("sel", s.name === selected);
-        button.setAttribute("aria-pressed", String(s.name === selected));
-        button.hidden = !`${s.name} ${s.release} ${s.ip}`.toLowerCase().includes(query);
-        button.innerHTML = cardContents(s);
-        if (!button.hidden) shown++;
-      });
-      cards.querySelector(".tw-no-results").hidden = shown > 0;
+      for (const entry of cardEls) {
+        const isSelected = entry.s.name === selected;
+        entry.button.classList.toggle("sel", isSelected);
+        entry.button.setAttribute("aria-pressed", String(isSelected));
+        entry.button.hidden = !entry.searchText.includes(query);
+        if (!entry.button.hidden) shown++;
+      }
+      noResults.hidden = shown > 0;
+    };
+    const updateCardMetrics = () => {
+      for (const entry of cardEls) {
+        updateRing(entry.cpu, entry.s.cpu);
+        updateRing(entry.mem, entry.s.mem, entry.s.cache);
+      }
     };
     const drawPanel = () => {
       tw.classList.toggle("closed", !selected);
@@ -321,7 +355,7 @@
         s.tx = Math.max(0.05, s.tx * (0.85 + Math.random() * 0.3));
         s.history.push(s.cpu); s.history.shift();
       }
-      drawCards();
+      updateCardMetrics();
       if (tab === "overview" || tab === "processes") drawPanel();
     }, 2000);
 

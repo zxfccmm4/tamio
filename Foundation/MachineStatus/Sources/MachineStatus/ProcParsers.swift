@@ -16,18 +16,37 @@ enum ProcParsers {
         line.split(whereSeparator: \.isWhitespace)
     }
 
+    static func splitWhitespaceRuns(_ line: Substring) -> [Substring] {
+        line.split(whereSeparator: \.isWhitespace)
+    }
+
+    private static func trimASCIIWhitespace(_ slice: Substring) -> Substring {
+        var start = slice.startIndex
+        var end = slice.endIndex
+        while start < end, slice[start].isWhitespace {
+            start = slice.index(after: start)
+        }
+        while end > start, slice[slice.index(before: end)].isWhitespace {
+            end = slice.index(before: end)
+        }
+        return slice[start ..< end]
+    }
+
     // MARK: - /proc/meminfo
 
     /// Parses `/proc/meminfo` content into a keyed dictionary (values in kB).
     static func parseMeminfo(_ raw: String) -> [String: Double] {
         var info = [String: Double]()
-        for line in raw.components(separatedBy: "\n") where line.count > 0 {
-            let line = line.replacingOccurrences(of: ":", with: "")
-            let cut = splitWhitespaceRuns(line)
-            guard cut.count == 3, cut[2].uppercased() == "KB" else {
+        info.reserveCapacity(48)
+        for rawLine in raw.split(whereSeparator: \.isNewline) {
+            let cut = splitWhitespaceRuns(rawLine)
+            guard cut.count == 3, cut[2].caseInsensitiveCompare("kB") == .orderedSame else {
                 continue
             }
-            info[cut[0].uppercased()] = Double(cut[1])
+            let keySlice = cut[0].hasSuffix(":") ? cut[0].dropLast() : cut[0]
+            if let value = Double(cut[1]) {
+                info[keySlice.uppercased()] = value
+            }
         }
         return info
     }
@@ -41,8 +60,8 @@ enum ProcParsers {
     {
         var result = [String: ServerStatus.ProcessInfoElement]()
         var summary: ServerStatus.ProcessInfoElement?
-        for line in raw.components(separatedBy: "\n") {
-            let line = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        for rawLine in raw.split(whereSeparator: \.isNewline) {
+            let line = trimASCIIWhitespace(rawLine)
             guard line.hasPrefix("cpu") else {
                 continue
             }
@@ -106,28 +125,26 @@ enum ProcParsers {
     /// marker, so sections cannot collide with remote content the way a
     /// bare token like "[*******]" could sit inside one payload.
     static func splitMonitorSections(_ raw: String) -> [String: String] {
-        var sections = [String: String]()
+        var buckets = [String: [Substring]]()
+        buckets.reserveCapacity(16)
         var current: String?
-        for line in raw.components(separatedBy: "\n") {
-            // whitespacesAndNewlines also eats a stray \r: the channel is
-            // not a pty so markers end in \n, but a payload that slipped a
-            // CR in must not make a marker unrecognizable.
-            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.hasPrefix(ServerStatus.sectionMarkerPrefix),
-               trimmed.hasSuffix(ServerStatus.sectionMarkerSuffix)
-            {
-                let name = String(
-                    trimmed
-                        .dropFirst(ServerStatus.sectionMarkerPrefix.count)
-                        .dropLast(ServerStatus.sectionMarkerSuffix.count)
-                )
+        let prefix = ServerStatus.sectionMarkerPrefix
+        let suffix = ServerStatus.sectionMarkerSuffix
+        for line in raw.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            let trimmed = trimASCIIWhitespace(line)
+            if trimmed.hasPrefix(prefix), trimmed.hasSuffix(suffix) {
+                let name = String(trimmed.dropFirst(prefix.count).dropLast(suffix.count))
                 current = name
-                sections[name] = ""
+                buckets[name] = []
                 continue
             }
             if let current {
-                sections[current, default: ""] += line + "\n"
+                buckets[current, default: []].append(line)
             }
+        }
+        var sections = [String: String](minimumCapacity: buckets.count)
+        for (name, lines) in buckets {
+            sections[name] = lines.isEmpty ? "" : (lines.joined(separator: "\n") + "\n")
         }
         return sections
     }
@@ -154,13 +171,13 @@ enum ProcParsers {
     static func parseOsReleaseName(_ intake: String) -> String {
         var pretty: String?
         var name: String?
-        for item in intake.components(separatedBy: "\n") {
-            if item.hasPrefix("PRETTY_NAME=") {
-                pretty = String(item.dropFirst("PRETTY_NAME=".count))
+        for line in intake.split(whereSeparator: \.isNewline) {
+            if line.hasPrefix("PRETTY_NAME=") {
+                pretty = String(line.dropFirst("PRETTY_NAME=".count))
                 break
             }
-            if item.hasPrefix("NAME=") {
-                name = String(item.dropFirst("NAME=".count))
+            if line.hasPrefix("NAME=") {
+                name = String(line.dropFirst("NAME=".count))
             }
         }
         if let pretty {
@@ -183,7 +200,7 @@ enum ProcParsers {
         if let l1 = Float(cut[0]), l1 != .infinity { ret.load1avg = l1 } else { return .init() }
         if let l5 = Float(cut[1]), l5 != .infinity { ret.load5avg = l5 } else { return .init() }
         if let l15 = Float(cut[2]), l15 != .infinity { ret.load15avg = l15 } else { return .init() }
-        let process = cut[3].components(separatedBy: "/")
+        let process = cut[3].split(separator: "/", omittingEmptySubsequences: false)
         if process.count == 2,
            let running = Int(process[0]),
            let total = Int(process[1])
@@ -247,10 +264,10 @@ enum ProcParsers {
     /// the trailing columns, so spaces in it survive.
     static func parseDfPk(_ raw: String) -> [ServerStatus.FileSystemInfo.FileSystemInfoElement] {
         var result = [ServerStatus.FileSystemInfo.FileSystemInfoElement]()
-        /// Disks already listed, by device: a disk mounted again elsewhere
-        /// (a bind mount) shows once, at its first mount point.
+        // Disks already listed, by device: a disk mounted again elsewhere
+        // (a bind mount) shows once, at its first mount point.
         var devices = Set<String>()
-        for line in raw.components(separatedBy: "\n").dropFirst() where line.count > 0 {
+        for line in raw.split(whereSeparator: \.isNewline).dropFirst() {
             let cut = splitWhitespaceRuns(line)
             guard cut.count >= 6,
                   let size = Int(cut[1]),

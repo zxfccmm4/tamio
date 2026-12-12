@@ -10,10 +10,12 @@ import Foundation
 
 public actor BalancedEmitter {
     private var buffer = ""
+    private var readUTF8Offset = 0
+    private var bufferedCount = 0
     private var isRunning = false
     private var generation: UInt64 = 0
     private var loopTask: Task<Void, Never>?
-    private var continuation: CheckedContinuation<Void, Never>?
+    private var flushWaiters: [CheckedContinuation<Void, Never>] = []
     private var emittedCharCount = 0
 
     private let onEmit: @Sendable (String) async -> Void
@@ -29,7 +31,7 @@ public actor BalancedEmitter {
         onEmit: @escaping @Sendable (String) async -> Void
     ) {
         self.duration = max(0.08, duration)
-        self.baseFrequency = max(1, frequency)
+        baseFrequency = max(1, frequency)
         self.adaptiveToLength = adaptiveToLength
         self.onEmit = onEmit
     }
@@ -37,72 +39,104 @@ public actor BalancedEmitter {
     private var effectiveFrequency: Int {
         guard adaptiveToLength else { return baseFrequency }
         switch emittedCharCount {
-        case ..<1_000: return min(baseFrequency, 20)
-        case 1_000 ..< 2_000: return min(baseFrequency, 14)
-        case 2_000 ..< 5_000: return min(baseFrequency, 8)
-        case 5_000 ..< 12_000: return min(baseFrequency, 4)
+        case ..<1000: return min(baseFrequency, 20)
+        case 1000 ..< 2000: return min(baseFrequency, 14)
+        case 2000 ..< 5000: return min(baseFrequency, 8)
+        case 5000 ..< 12000: return min(baseFrequency, 4)
         default: return min(baseFrequency, 3)
         }
     }
 
     public func add(_ chunk: String) {
         guard !chunk.isEmpty else { return }
-        buffer += chunk
+        let addedCount = chunk.count
+        if bufferedCount == 0 {
+            buffer = chunk
+            readUTF8Offset = 0
+            bufferedCount = addedCount
+        } else {
+            buffer += chunk
+            bufferedCount += addedCount
+        }
         let freq = effectiveFrequency
-        batchSize = max(1, Int(ceil(Double(buffer.count) / Double(max(1, Int(Double(freq) * duration))))))
+        batchSize = max(1, Int(ceil(Double(bufferedCount) / Double(max(1, Int(Double(freq) * duration))))))
         dispatchLoopIfRequired()
     }
 
     public func flushAndWait() async {
-        if buffer.isEmpty, !isRunning { return }
+        if bufferedCount == 0, !isRunning { return }
         await withCheckedContinuation { cont in
-            clean()
             dispatchLoopIfRequired()
-            if buffer.isEmpty, !isRunning {
+            if bufferedCount == 0, !isRunning {
                 cont.resume()
             } else {
-                continuation = cont
+                flushWaiters.append(cont)
             }
         }
     }
 
     public func cancel() {
         generation &+= 1
-        buffer = ""
+        buffer.removeAll(keepingCapacity: false)
+        readUTF8Offset = 0
+        bufferedCount = 0
+        emittedCharCount = 0
+        batchSize = 1
         isRunning = false
         loopTask?.cancel()
         loopTask = nil
-        clean()
+        resumeAllWaiters()
     }
 
     private func dispatchLoopIfRequired() {
-        guard !isRunning else { return }
+        guard !isRunning, bufferedCount > 0 else { return }
         isRunning = true
         let activeGeneration = generation
         loopTask = Task {
-            while !Task.isCancelled, activeGeneration == generation, !buffer.isEmpty {
+            while !Task.isCancelled, activeGeneration == generation, bufferedCount > 0 {
                 let freq = effectiveFrequency
                 let stepDelayMs = max(25, Int(1000.0 / Double(max(1, freq))))
                 let targetSteps = max(1, Int(ceil(duration * Double(freq))))
-                let dynamicBatch = max(batchSize, Int(ceil(Double(buffer.count) / Double(targetSteps))))
-                let len = min(dynamicBatch, buffer.count)
-                let emitText = String(buffer.prefix(len))
-                buffer.removeFirst(emitText.count)
-                emittedCharCount += emitText.count
+                let dynamicBatch = max(batchSize, Int(ceil(Double(bufferedCount) / Double(targetSteps))))
+                let len = min(dynamicBatch, bufferedCount)
+                let startIdx = buffer.utf8.index(buffer.utf8.startIndex, offsetBy: readUTF8Offset)
+                let endIdx = buffer.index(startIdx, offsetBy: len, limitedBy: buffer.endIndex) ?? buffer.endIndex
+                let emitText = String(buffer[startIdx ..< endIdx])
+                bufferedCount -= len
+                emittedCharCount += len
+                if bufferedCount <= 0 || endIdx == buffer.endIndex {
+                    buffer.removeAll(keepingCapacity: true)
+                    readUTF8Offset = 0
+                    bufferedCount = 0
+                } else {
+                    readUTF8Offset = buffer.utf8.distance(from: buffer.utf8.startIndex, to: endIdx)
+                    if readUTF8Offset > 4096, readUTF8Offset * 2 >= buffer.utf8.count {
+                        buffer = String(buffer[endIdx...])
+                        readUTF8Offset = 0
+                    }
+                }
                 await onEmit(emitText)
-                if Task.isCancelled || activeGeneration != generation || buffer.isEmpty { break }
+                if Task.isCancelled || activeGeneration != generation || bufferedCount == 0 { break }
                 try? await Task.sleep(for: .milliseconds(stepDelayMs))
             }
             if activeGeneration == generation {
                 isRunning = false
                 loopTask = nil
-                clean()
+                if bufferedCount > 0 {
+                    dispatchLoopIfRequired()
+                } else {
+                    resumeAllWaiters()
+                }
             }
         }
     }
 
-    private func clean() {
-        continuation?.resume()
-        continuation = nil
+    private func resumeAllWaiters() {
+        guard !flushWaiters.isEmpty else { return }
+        let waiters = flushWaiters
+        flushWaiters.removeAll(keepingCapacity: false)
+        for waiter in waiters {
+            waiter.resume()
+        }
     }
 }

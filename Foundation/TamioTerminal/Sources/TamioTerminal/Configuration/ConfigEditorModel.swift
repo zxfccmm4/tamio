@@ -1,6 +1,6 @@
 import Foundation
-import SwiftUI
 import GhosttyTerminal
+import SwiftUI
 import TamioDesign
 
 /// Passed down a setting's row: it changes when the row has to be drawn again.
@@ -52,6 +52,7 @@ final class ConfigEditorModel: ObservableObject {
             for key in keys { scopes[key]?.revision += 1 }
         }
     }
+
     @Published private(set) var saved: ConfigDocument
     @Published private(set) var lastSavedAt: Date?
     @Published var message = ""
@@ -100,6 +101,7 @@ final class ConfigEditorModel: ObservableObject {
         saved = document
         message = issue
     }
+
     var isDirty: Bool { document != saved }
     func edit(_ mutation: (inout ConfigDocument) -> Void) {
         var next = document
@@ -111,9 +113,11 @@ final class ConfigEditorModel: ObservableObject {
         document = next
         scheduleSave()
     }
+
     func binding(_ key: String) -> Binding<String> {
         Binding(get: { self.document.text(key) }, set: { value in self.edit { $0.set(key, [value]) } })
     }
+
     func undo() { guard let previous = undoStack.popLast() else { return }; redoStack.append(document); document = previous; scheduleSave() }
     func redo() { guard let next = redoStack.popLast() else { return }; undoStack.append(document); document = next; scheduleSave() }
 
@@ -122,8 +126,8 @@ final class ConfigEditorModel: ObservableObject {
         pendingSave?.cancel()
         pendingSave = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 400_000_000)
-            guard !Task.isCancelled, let self, self.isDirty else { return }
-            _ = self.saveNow()
+            guard !Task.isCancelled, let self, isDirty else { return }
+            _ = saveNow()
         }
     }
 
@@ -154,6 +158,7 @@ final class ConfigEditorModel: ObservableObject {
         guard pendingSave != nil || isDirty else { return }
         _ = saveNow()
     }
+
     func reset(_ key: String) { edit { $0.overrides.removeValue(forKey: key) } }
     /// Writes the values, or removes the key when there is nothing to write.
     func setOrRemove(_ key: String, _ values: [String]) {
@@ -161,22 +166,25 @@ final class ConfigEditorModel: ObservableObject {
             if values.isEmpty { document.overrides.removeValue(forKey: key) } else { document.set(key, values) }
         }
     }
+
     func importConfig(_ source: String) throws {
         var next = document
         try next.merge(source)
         edit { $0 = next }
     }
+
     @discardableResult
     func save() -> Bool {
         do {
             try TamioTerminalConfiguration.apply(document)
-            defaults.set(try JSONEncoder().encode(Storage(version: 1, document: document)), forKey: Self.snapshotKey)
+            try defaults.set(JSONEncoder().encode(Storage(version: 1, document: document)), forKey: Self.snapshotKey)
             saved = document
             message = ""
             unreadable = false
             return true
         } catch { message = error.localizedDescription; return false }
     }
+
     static func storedDocument() -> ConfigDocument { ConfigEditorModel().document }
 
     /// Puts in place the configuration another device saved. Undo does not
@@ -285,7 +293,7 @@ enum TamioTerminalConfiguration {
         baseDefaults.merging(glassDefaults) { $1 }
     }
 
-    nonisolated private static let baseDefaults: [String: [String]] = {
+    private nonisolated static let baseDefaults: [String: [String]] = {
         var result: [String: [String]] = [:]
         for line in baseConfiguration.rendered.components(separatedBy: "\n") {
             guard let eq = line.firstIndex(of: "=") else { continue }
@@ -311,14 +319,14 @@ enum TamioTerminalConfiguration {
         "mouse-hide-while-typing", "mouse-shift-capture", "mouse-scroll-multiplier", "scrollback-limit",
         "window-padding-x", "window-padding-y", "window-padding-balance", "window-padding-color",
         "copy-on-select", "clipboard-trim-trailing-spaces", "clipboard-paste-protection", "clipboard-paste-bracketed-safe",
-        "link-url", "image-storage-limit", "title", "vt-kam-allowed", "enquiry-response"
+        "link-url", "image-storage-limit", "title", "vt-kam-allowed", "enquiry-response",
     ]
     nonisolated static let supportedActions: Set<String> = [
         "ignore", "unbind", "csi", "esc", "text", "cursor_key", "reset", "copy_to_clipboard", "paste_from_clipboard",
         "paste_from_selection", "copy_url_to_clipboard", "copy_title_to_clipboard", "increase_font_size", "decrease_font_size",
         "reset_font_size", "set_font_size", "clear_screen", "select_all", "scroll_to_top", "scroll_to_bottom",
         "scroll_to_selection", "scroll_to_row", "scroll_page_up", "scroll_page_down", "scroll_page_fractional", "scroll_page_lines",
-        "adjust_selection", "jump_to_prompt", "toggle_readonly", "toggle_mouse_reporting", "end_key_sequence"
+        "adjust_selection", "jump_to_prompt", "toggle_readonly", "toggle_mouse_reporting", "end_key_sequence",
     ]
     static func runtimeContents(_ document: ConfigDocument, dark: Bool) -> String {
         var lines = [baseConfiguration.rendered]
@@ -334,11 +342,11 @@ enum TamioTerminalConfiguration {
                 guard let setting else { return true }
                 if setting.defaultValue.values.allSatisfy(\.isEmpty) { return true }
                 if setting.widget?.allowEmpty == true { return true }
-                if setting.widget?.options?.contains(where: { $0.value.isEmpty }) == true { return true }
+                if setting.widget?.options?.contains(where: \.value.isEmpty) == true { return true }
                 return false
             }()
             for value in document.overrides[key] ?? [] {
-                if value.trimmingCharacters(in: .whitespaces).isEmpty && !allowsEmptyOverride {
+                if value.trimmingCharacters(in: .whitespaces).isEmpty, !allowsEmptyOverride {
                     continue
                 }
                 if key == "keybind" {
@@ -354,6 +362,7 @@ enum TamioTerminalConfiguration {
         lines += ["clipboard-read = ask", "clipboard-write = ask"]
         return lines.joined(separator: "\n")
     }
+
     static func apply(_ document: ConfigDocument, to target: TerminalController? = nil) throws {
         for (key, values) in document.overrides where supportedKeys.contains(key) {
             if values.contains(where: { $0.contains("\n") || $0.contains("\r") }) {

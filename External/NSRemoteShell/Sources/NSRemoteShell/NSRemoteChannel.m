@@ -7,7 +7,10 @@
 
 #import "NSRemoteChannel.h"
 
-@interface NSRemoteChannel ()
+@interface NSRemoteChannel () {
+    char *_readBuffer;
+    char *_errorBuffer;
+}
 
 @property (nonatomic, nullable, readwrite, assign) LIBSSH2_SESSION *representedSession;
 @property (nonatomic, nullable, readwrite, assign) LIBSSH2_CHANNEL *representedChannel;
@@ -23,6 +26,8 @@
 @property (nonatomic, nullable, strong) dispatch_block_t terminationBlock;
 
 @property (nonatomic, readwrite) BOOL channelCompleted;
+@property (nonatomic, readwrite) BOOL hasPendingReadData;
+@property (nonatomic, readwrite) BOOL transportFailed;
 @property (nonatomic, readwrite, assign) int exitStatus;
 
 @end
@@ -39,8 +44,12 @@
         _representedSession = representedSession;
         _representedChannel = representedChannel;
         _channelCompleted = NO;
+        _hasPendingReadData = NO;
+        _transportFailed = NO;
         _currentTerminalSize = CGSizeMake(0, 0);
         _exitStatus = 0;
+        _readBuffer = NULL;
+        _errorBuffer = NULL;
     }
     return self;
 }
@@ -48,6 +57,8 @@
 - (void)dealloc {
     NSRLog(@"channel object at %p deallocating", self);
     [self unsafeDisconnectAndPrepareForRelease];
+    if (_readBuffer) { free(_readBuffer); _readBuffer = NULL; }
+    if (_errorBuffer) { free(_errorBuffer); _errorBuffer = NULL; }
 }
 
 // MARK: - SETUP
@@ -103,33 +114,60 @@
 }
 
 - (void)unsafeChannelRead {
-    // two 128k frames do not belong on the event loop thread stack
-    NSMutableData *bufferData = [[NSMutableData alloc] initWithLength:BUFFER_SIZE];
-    NSMutableData *errorBufferData = [[NSMutableData alloc] initWithLength:BUFFER_SIZE];
-    if (!bufferData || !errorBufferData) { return; }
-    char *buffer = [bufferData mutableBytes];
-    char *errorBuffer = [errorBufferData mutableBytes];
-
-    long rcout = libssh2_channel_read(self.representedChannel, buffer, BUFFER_SIZE);
-    long rcerr = libssh2_channel_read_stderr(self.representedChannel, errorBuffer, BUFFER_SIZE);
-
-    if (rcout != LIBSSH2_ERROR_EAGAIN && rcout > 0) {
-        NSString *read = [[NSString alloc] initWithBytes:buffer length:(NSUInteger)rcout encoding:NSUTF8StringEncoding];
-        if (!read) {
-            // a chunk holding invalid or split UTF-8 must not be dropped nor passed as nil
-            read = [[NSString alloc] initWithBytes:buffer length:(NSUInteger)rcout encoding:NSISOLatin1StringEncoding];
-        }
-        if (read && self.receiveDataBlock) {
-            self.receiveDataBlock(read);
-        }
+    // Reuse per-channel heap buffers across ticks instead of allocating and
+    // zeroing 256 KB on every event-loop pass, and drain until EAGAIN (capped
+    // per tick so interactive writes and sibling channels stay responsive).
+    if (!_readBuffer) {
+        _readBuffer = (char *)malloc(BUFFER_SIZE);
     }
-    if (rcerr != LIBSSH2_ERROR_EAGAIN && rcerr > 0) {
-        NSString *read = [[NSString alloc] initWithBytes:errorBuffer length:(NSUInteger)rcerr encoding:NSUTF8StringEncoding];
-        if (!read) {
-            read = [[NSString alloc] initWithBytes:errorBuffer length:(NSUInteger)rcerr encoding:NSISOLatin1StringEncoding];
+    if (!_errorBuffer) {
+        _errorBuffer = (char *)malloc(BUFFER_SIZE);
+    }
+    if (!_readBuffer || !_errorBuffer) { return; }
+
+    self.hasPendingReadData = NO;
+    const size_t maxBytesPerTick = 512 * 1024;
+    size_t drained = 0;
+
+    while (drained < maxBytesPerTick) {
+        long rcout = libssh2_channel_read(self.representedChannel, _readBuffer, BUFFER_SIZE);
+        long rcerr = libssh2_channel_read_stderr(self.representedChannel, _errorBuffer, BUFFER_SIZE);
+        BOOL gotData = NO;
+
+        if (rcout > 0) {
+            gotData = YES;
+            drained += (size_t)rcout;
+            NSString *read = [[NSString alloc] initWithBytes:_readBuffer length:(NSUInteger)rcout encoding:NSUTF8StringEncoding];
+            if (!read) {
+                // a chunk holding invalid or split UTF-8 must not be dropped nor passed as nil
+                read = [[NSString alloc] initWithBytes:_readBuffer length:(NSUInteger)rcout encoding:NSISOLatin1StringEncoding];
+            }
+            if (read && self.receiveDataBlock) {
+                self.receiveDataBlock(read);
+            }
         }
-        if (read && self.receiveDataBlock) {
-            self.receiveDataBlock(read);
+        if (rcerr > 0) {
+            gotData = YES;
+            drained += (size_t)rcerr;
+            NSString *read = [[NSString alloc] initWithBytes:_errorBuffer length:(NSUInteger)rcerr encoding:NSUTF8StringEncoding];
+            if (!read) {
+                read = [[NSString alloc] initWithBytes:_errorBuffer length:(NSUInteger)rcerr encoding:NSISOLatin1StringEncoding];
+            }
+            if (read && self.receiveDataBlock) {
+                self.receiveDataBlock(read);
+            }
+        }
+
+        if ((rcout < 0 && rcout != LIBSSH2_ERROR_EAGAIN) || (rcerr < 0 && rcerr != LIBSSH2_ERROR_EAGAIN)) {
+            self.transportFailed = YES;
+            break;
+        }
+        if (!gotData) {
+            break;
+        }
+        if (drained >= maxBytesPerTick) {
+            self.hasPendingReadData = YES;
+            break;
         }
     }
 }
@@ -147,26 +185,28 @@
         NSRLog(@"error occurred during message encode, ignoring empty data");
         return;
     }
-    while (true) {
+    const char *bytes = (const char *)[data bytes];
+    NSUInteger total = [data length];
+    NSUInteger offset = 0;
+    while (offset < total) {
         if ([self unsafeChannelShouldTerminate]) {
             break;
         }
         // Actual number of bytes written or negative on failure.
-        long rc = libssh2_channel_write(self.representedChannel, [data bytes], [data length]);
+        long rc = libssh2_channel_write(self.representedChannel, bytes + offset, total - offset);
         if (rc == LIBSSH2_ERROR_EAGAIN) {
             usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
             continue;
         }
         if (rc < 0) {
             NSRLog(@"error occurred during message write, consider terminated channel");
+            self.transportFailed = YES;
             break;
         }
-        if (rc != [data length]) {
-            NSRLog(@"written data was smaller than giving, data might broke");
+        if (rc == 0) {
             break;
         }
-        // do not deal with error?
-        break;
+        offset += (NSUInteger)rc;
     }
 }
 
@@ -220,12 +260,18 @@
     self.currentTerminalSize = targetSize;
 }
 
+- (BOOL)hasPendingIO {
+    return self.hasPendingReadData;
+}
+
 - (void)unsafeCallNonblockingOperations {
     if (self.channelCompleted) { return; }
     if (![self seatbeltCheckPassed]) { return; }
     [self unsafeChannelRead];
+    if (self.transportFailed) { return; }
     [self unsafeChannelTerminalSizeUpdate];
     [self unsafeChannelWrite];
+    if (self.transportFailed) { return; }
     [self unsafeChannelShouldTerminate];
 }
 

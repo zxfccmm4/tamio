@@ -6,9 +6,9 @@
 //  `terminal-bg`, Comment; Delete on the left.
 //
 
-import TamioModule
 import SwiftUI
 import SymbolPicker
+import TamioModule
 
 /// SF Symbols offered in the editor's icon grid.
 let snippetSymbolChoices = [

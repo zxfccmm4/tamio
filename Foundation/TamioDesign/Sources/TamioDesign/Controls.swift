@@ -71,9 +71,9 @@ private struct RXButtonBody: View {
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.rxQuick, value: configuration.isPressed)
             .animation(.rxQuick, value: hovered)
-            #if os(macOS) || targetEnvironment(macCatalyst)
+        #if os(macOS) || targetEnvironment(macCatalyst)
             .modifier(HoverTracking(enabled: tracksHover, hovered: $hovered))
-            #endif
+        #endif
     }
 
     var weight: Font.Weight {
@@ -82,10 +82,10 @@ private struct RXButtonBody: View {
 
     var foreground: Color {
         switch kind {
-        case .bordered: return .rxInk
-        case .primary: return .rxOnAccent
-        case .danger: return .white
-        case .plain: return hovered && isEnabled ? .rxInk : .rxInkSecondary
+        case .bordered: .rxInk
+        case .primary: .rxOnAccent
+        case .danger: .white
+        case .plain: hovered && isEnabled ? .rxInk : .rxInkSecondary
         }
     }
 
@@ -192,8 +192,8 @@ public struct RXIconButton: View {
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol>(
-        _ title: S,
+    public init(
+        _ title: some StringProtocol,
         systemImage: String,
         kind: RXButtonStyle.Kind = .bordered,
         size: RXButtonStyle.Size = .regular,
@@ -243,7 +243,7 @@ public struct RXSegmented<Value: Hashable>: View {
         }
 
         @_disfavoredOverload
-        public init<S: StringProtocol>(_ value: Value, _ title: S, systemImage: String? = nil) {
+        public init(_ value: Value, _ title: some StringProtocol, systemImage: String? = nil) {
             self.value = value
             self.title = Text(verbatim: String(title))
             self.systemImage = systemImage
@@ -266,8 +266,8 @@ public struct RXSegmented<Value: Hashable>: View {
         @Environment(\.rxControlsAtRest) private var atRest
         @Namespace private var pill
 
-        // UIKit's segmented control is a full-width grey capsule; the Mac one is
-        // a compact track of equal segments with the selection in the accent colour.
+        /// UIKit's segmented control is a full-width grey capsule; the Mac one is
+        /// a compact track of equal segments with the selection in the accent colour.
         public var body: some View {
             RXEqualWidths {
                 ForEach(options.indices, id: \.self) { index in
@@ -417,10 +417,8 @@ public struct RXField<Content: View>: View {
         self.content = content()
     }
 
-
-
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ label: S, help: LocalizedStringKey? = nil, error: String? = nil, @ViewBuilder content: () -> Content) {
+    public init(_ label: some StringProtocol, help: LocalizedStringKey? = nil, error: String? = nil, @ViewBuilder content: () -> Content) {
         self.label = CapsLabel(label)
         self.help = help.map { HelpText($0) }
         self.error = error.flatMap { $0.isEmpty ? nil : HelpText($0, isError: true) }
@@ -454,7 +452,7 @@ public struct RXValueField: View {
     }
 
     @_disfavoredOverload
-    public init<P: StringProtocol>(_ text: String, placeholder: P, monospaced: Bool = false) {
+    public init(_ text: String, placeholder: some StringProtocol, monospaced: Bool = false) {
         self.text = text
         self.placeholder = Text(verbatim: String(placeholder))
         self.monospaced = monospaced
@@ -490,7 +488,7 @@ public struct RXSearchField: View {
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ prompt: S, text: Binding<String>, width: CGFloat? = 220) {
+    public init(_ prompt: some StringProtocol, text: Binding<String>, width: CGFloat? = 220) {
         self.prompt = Text(verbatim: String(prompt))
         _text = text
         self.width = width
@@ -569,7 +567,7 @@ public struct RXPicker<Value: Hashable>: View {
         }
 
         @_disfavoredOverload
-        public init<S: StringProtocol>(_ value: Value, _ title: S) {
+        public init(_ value: Value, _ title: some StringProtocol) {
             self.value = value
             self.title = Text(verbatim: String(title))
         }
@@ -586,7 +584,7 @@ public struct RXPicker<Value: Hashable>: View {
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol>(selection: Binding<Value>, options: [Option], placeholder: S) {
+    public init(selection: Binding<Value>, options: [Option], placeholder: some StringProtocol) {
         _selection = selection
         self.options = options
         self.placeholder = Text(verbatim: String(placeholder))
@@ -635,9 +633,9 @@ public struct RXPicker<Value: Hashable>: View {
 private struct RXPlainToolbar<Items: ToolbarContent>: ViewModifier {
     let items: Items
 
-    // The check is made here, for the whole toolbar, not inside the
-    // toolbar's builder: an `if #available` there needs a symbol of
-    // SwiftUICore's that a Release build cannot link against.
+    /// The check is made here, for the whole toolbar, not inside the
+    /// toolbar's builder: an `if #available` there needs a symbol of
+    /// SwiftUICore's that a Release build cannot link against.
     func body(content: Content) -> some View {
         if #available(macOS 26.0, iOS 26.0, *) {
             content.toolbar { items.sharedBackgroundVisibility(.hidden) }
@@ -651,7 +649,7 @@ public extension View {
     /// Toolbar items as they are, with no Liquid Glass capsule around each:
     /// macOS 26 wraps every toolbar item in one, and Tamio's toolbar is plain
     /// icons over the window's glass.
-    func rxPlainToolbar<Items: ToolbarContent>(@ToolbarContentBuilder _ items: () -> Items) -> some View {
+    func rxPlainToolbar(@ToolbarContentBuilder _ items: () -> some ToolbarContent) -> some View {
         modifier(RXPlainToolbar(items: items()))
     }
 }
@@ -669,5 +667,4 @@ public extension View {
             buttonStyle(.borderedProminent).tint(.rxAccentSolid)
         }
     }
-
 }

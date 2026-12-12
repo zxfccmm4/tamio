@@ -6,14 +6,13 @@
 //
 
 import SwiftUI
+import TamioModule
 
 extension View {
     func expended() -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
-
-import TamioModule
 
 /// Shared modal wrapper: a NavigationStack hosting the content with a
 /// trailing close button. Replaces the per-context DefaultPresent copies.

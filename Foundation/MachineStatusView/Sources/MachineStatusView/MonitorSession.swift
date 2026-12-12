@@ -133,6 +133,7 @@ public final class MonitorSession: ObservableObject, Identifiable, Equatable {
             #endif
         }
     }
+
     /// Updated right before `lastUpdate`, so observers redraw once per refresh
     /// instead of firing separate publishes for status, history, and timestamp.
     public private(set) var history = MonitorHistory()
@@ -301,7 +302,7 @@ public final class MonitorSession: ObservableObject, Identifiable, Equatable {
                                   runningProcs: 3, totalProcs: 412, load1: 0.82, load5: 0.64, load15: 0.51)
             status.network = .init(elements: [
                 .init(device: "eth0", rxBytesPerSec: 2_400_000, txBytesPerSec: 640_000),
-                .init(device: "docker0", rxBytesPerSec: 81_000, txBytesPerSec: 96_000),
+                .init(device: "docker0", rxBytesPerSec: 81000, txBytesPerSec: 96000),
             ])
             status.fileSystem = .init(elements: [
                 .init(mountPoint: "/", size: "98G", used: "41G", free: "52G", percent: 44),
@@ -310,8 +311,8 @@ public final class MonitorSession: ObservableObject, Identifiable, Equatable {
             phase = .connected
             for step in 0 ..< 40 {
                 status.network = .init(elements: [
-                    .init(device: "eth0", rxBytesPerSec: 1_600_000 + (step % 7) * 260_000, txBytesPerSec: 400_000 + (step % 5) * 90_000),
-                    .init(device: "docker0", rxBytesPerSec: 81_000, txBytesPerSec: 96_000),
+                    .init(device: "eth0", rxBytesPerSec: 1_600_000 + (step % 7) * 260_000, txBytesPerSec: 400_000 + (step % 5) * 90000),
+                    .init(device: "docker0", rxBytesPerSec: 81000, txBytesPerSec: 96000),
                 ])
                 history.record(status, at: Date().addingTimeInterval(Double(step - 39) * 3))
             }
@@ -349,7 +350,7 @@ public final class MonitorSession: ObservableObject, Identifiable, Equatable {
                 }
             }
 
-            let scope = self.scope
+            let scope = scope
             let timeout = max(10, Double(TamioStore.shared.workerMonitorInterval) * 2)
             let background = slots != nil
             isRefreshing = true
@@ -403,7 +404,7 @@ public final class MonitorSession: ObservableObject, Identifiable, Equatable {
 
     @MainActor private func recordConnection(banner: String?) {
         let store = TamioStore.shared
-        var machine = store.machineGroup[self.machine.id]
+        var machine = store.machineGroup[machine.id]
         guard machine.isNotPlaceholder() else { return }
         machine.lastBanner = banner ?? machine.lastBanner
         machine.lastConnection = Date()
@@ -541,7 +542,7 @@ public final class MonitorCenter: ObservableObject {
 
         public var errorDescription: String? {
             switch self {
-            case .malformedMachine: return String(localized: "This server's details could not be read.")
+            case .malformedMachine: String(localized: "This server's details could not be read.")
             }
         }
     }
@@ -585,7 +586,6 @@ public final class MonitorCenter: ObservableObject {
         for session in open { session.setMonitorOpen(false) }
         LiveStatusCenter.shared.sync()
     }
-
 }
 
 /// Published state changes on the main thread only and the shell is used on

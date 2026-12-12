@@ -91,10 +91,10 @@ private final class SSHConfigImportModel: ObservableObject {
     var canImport: Bool {
         TamioStore.savesChanges && !busy && !selected.isEmpty && selected.allSatisfy { candidate in
             guard candidate.canImport, let choice = choices[candidate.id] else { return false }
-            if candidate.existing != nil && !choice.replace { return false }
-            if choice.credential.hasPrefix("file:") && !choice.importKey { return false }
-            if choice.credential == "none" && !choice.reviewed { return false }
-            if (candidate.status == .needsReview || candidate.status == .needsCredentials || !candidate.diagnostics.isEmpty) && !choice.reviewed { return false }
+            if candidate.existing != nil, !choice.replace { return false }
+            if choice.credential.hasPrefix("file:"), !choice.importKey { return false }
+            if choice.credential == "none", !choice.reviewed { return false }
+            if candidate.status == .needsReview || candidate.status == .needsCredentials || !candidate.diagnostics.isEmpty, !choice.reviewed { return false }
             return true
         }
     }
@@ -106,15 +106,14 @@ private final class SSHConfigImportModel: ObservableObject {
         let candidatesBefore = candidates
         let selections = selected.map { candidate in
             let choice = choices[candidate.id] ?? SSHConfigImportChoice()
-            let credential: OpenSSHCredentialChoice
-            if choice.credential.hasPrefix("file:") {
-                credential = .importFile(String(choice.credential.dropFirst(5)), passphrase: choice.passphrase)
+            let credential: OpenSSHCredentialChoice = if choice.credential.hasPrefix("file:") {
+                .importFile(String(choice.credential.dropFirst(5)), passphrase: choice.passphrase)
             } else if choice.credential == "agent", let socket = candidate.agentSocket {
-                credential = .agent(socket: socket, publicKey: candidate.agentPublicKey)
+                .agent(socket: socket, publicKey: candidate.agentPublicKey)
             } else if let id = UUID(uuidString: choice.credential) {
-                credential = .existing(id)
+                .existing(id)
             } else {
-                credential = .none
+                .none
             }
             return OpenSSHImportSelection(alias: candidate.id, credential: credential,
                                           replaceExisting: choice.replace, acknowledgeWarnings: choice.reviewed)
@@ -132,7 +131,8 @@ private final class SSHConfigImportModel: ObservableObject {
                 try Task.checkCancellation()
                 guard store.machineGroup.machines == machinesBefore,
                       store.identityGroup.identities == identitiesBefore,
-                      TamioStore.savesChanges else {
+                      TamioStore.savesChanges
+                else {
                     error = String(localized: "Saved servers or identities changed. Preview again before importing.")
                     busy = false
                     return
@@ -196,7 +196,7 @@ struct SSHConfigImportSheet: View {
                         safetyNotice
                         if let scan = model.scan {
                             ForEach(scan.warnings, id: \.self) { Text($0).foregroundStyle(.secondary) }
-                            if scan.requiresTrust && model.candidates.isEmpty && !model.busy {
+                            if scan.requiresTrust, model.candidates.isEmpty, !model.busy {
                                 Button("Review configuration trust…") { model.asksForTrust = true }
                             }
                         }
@@ -220,9 +220,9 @@ struct SSHConfigImportSheet: View {
                                                    },
                                                    choice: Binding(get: { model.choices[candidate.id] ?? SSHConfigImportChoice() },
                                                                    set: { model.choices[candidate.id] = $0 }))
-                                .disabled(model.busy)
+                                    .disabled(model.busy)
                             }
-                        } else if model.scan != nil && !model.busy && !model.asksForTrust && model.error == nil && model.scan?.requiresTrust == false {
+                        } else if model.scan != nil, !model.busy, !model.asksForTrust, model.error == nil, model.scan?.requiresTrust == false {
                             Text("No concrete Host aliases found. Wildcard-only blocks provide defaults, not servers.")
                         }
                     }
@@ -253,7 +253,7 @@ struct SSHConfigImportSheet: View {
         .background(Color.rxSurface)
         .onDisappear { model.cancel() }
         .alert("Trust this SSH configuration?", isPresented: $model.asksForTrust) {
-            Button("Cancel", role: .cancel) { }
+            Button("Cancel", role: .cancel) {}
             Button("Trust and Resolve") { model.trust(store: store) }
         } message: {
             Text("OpenSSH may execute local commands from Match exec or read files that could not be inspected. Continue only if you trust this configuration and every included file. No SSH connection is opened during resolution.")

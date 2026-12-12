@@ -27,23 +27,23 @@ final class KeyboardBarStore: ObservableObject {
 
         var localizedTitle: String {
             switch self {
-            case .standard: return String(localized: "Standard")
-            case .developer: return String(localized: "Developer")
-            case .vim: return String(localized: "Vim / Tmux")
-            case .compact: return String(localized: "Compact")
+            case .standard: String(localized: "Standard")
+            case .developer: String(localized: "Developer")
+            case .vim: String(localized: "Vim / Tmux")
+            case .compact: String(localized: "Compact")
             }
         }
 
         var codes: [String] {
             switch self {
             case .standard:
-                return ["esc", "tab", "ctrl", "alt", "command", "divider", "left", "up", "down", "right", "divider", "|", "/", "~", "-", "_", "`", "'", "\"", "paste"]
+                ["esc", "tab", "ctrl", "alt", "command", "divider", "left", "up", "down", "right", "divider", "|", "/", "~", "-", "_", "`", "'", "\"", "paste"]
             case .developer:
-                return ["esc", "tab", "ctrl", "alt", "divider", "left", "up", "down", "right", "divider", "|", "/", "~", "-", "_", "$", "{", "}", "[", "]", ":", ";", "paste"]
+                ["esc", "tab", "ctrl", "alt", "divider", "left", "up", "down", "right", "divider", "|", "/", "~", "-", "_", "$", "{", "}", "[", "]", ":", ";", "paste"]
             case .vim:
-                return ["esc", "ctrl", "tab", "divider", ":", "/", "?", "$", "^", "%", "|", "~", "-", "divider", "left", "down", "up", "right", "paste"]
+                ["esc", "ctrl", "tab", "divider", ":", "/", "?", "$", "^", "%", "|", "~", "-", "divider", "left", "down", "up", "right", "paste"]
             case .compact:
-                return ["esc", "tab", "ctrl", "alt", "left", "up", "down", "right", "|", "/", "-", "paste"]
+                ["esc", "tab", "ctrl", "alt", "left", "up", "down", "right", "|", "/", "-", "paste"]
             }
         }
     }
@@ -88,35 +88,35 @@ final class KeyboardBarStore: ObservableObject {
 
     static func item(for code: String) -> TerminalInputAccessoryItem? {
         switch code {
-        case "esc": return .esc
-        case "tab": return .tab
-        case "ctrl": return .ctrl
-        case "alt": return .alt
-        case "command": return .command
-        case "left": return .arrowLeft
-        case "up": return .arrowUp
-        case "down": return .arrowDown
-        case "right": return .arrowRight
-        case "paste": return .paste
-        case "divider": return .divider
-        default: return code.isEmpty ? nil : .symbol(code)
+        case "esc": .esc
+        case "tab": .tab
+        case "ctrl": .ctrl
+        case "alt": .alt
+        case "command": .command
+        case "left": .arrowLeft
+        case "up": .arrowUp
+        case "down": .arrowDown
+        case "right": .arrowRight
+        case "paste": .paste
+        case "divider": .divider
+        default: code.isEmpty ? nil : .symbol(code)
         }
     }
 
     static func label(for code: String) -> String {
         switch code {
-        case "esc": return String(localized: "Esc")
-        case "tab": return String(localized: "Tab")
-        case "ctrl": return String(localized: "Ctrl")
-        case "alt": return String(localized: "Option")
-        case "command": return String(localized: "Cmd")
-        case "left": return String(localized: "Left Arrow")
-        case "up": return String(localized: "Up Arrow")
-        case "down": return String(localized: "Down Arrow")
-        case "right": return String(localized: "Right Arrow")
-        case "paste": return String(localized: "Paste")
-        case "divider": return String(localized: "Divider")
-        default: return code
+        case "esc": String(localized: "Esc")
+        case "tab": String(localized: "Tab")
+        case "ctrl": String(localized: "Ctrl")
+        case "alt": String(localized: "Option")
+        case "command": String(localized: "Cmd")
+        case "left": String(localized: "Left Arrow")
+        case "up": String(localized: "Up Arrow")
+        case "down": String(localized: "Down Arrow")
+        case "right": String(localized: "Right Arrow")
+        case "paste": String(localized: "Paste")
+        case "divider": String(localized: "Divider")
+        default: code
         }
     }
 }

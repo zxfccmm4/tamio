@@ -31,9 +31,9 @@ private struct MonitorCardPolishModifier: ViewModifier {
             }
             .offset(y: isHovered && !reduceMotion ? -1.5 : 0)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isHovered)
-            #if os(macOS)
+        #if os(macOS)
             .onHover { isHovered = $0 }
-            #endif
+        #endif
     }
 }
 
@@ -197,7 +197,7 @@ public struct ProcessorCard: View {
                             .init("IO wait", Double(summary.sumIOWait) / 100, .rxWarning),
                             .init("Nice", Double(summary.sumNice) / 100, .rxControlBorder),
                         ], height: 7)
-                        .padding(.top, RX.Space.s3)
+                            .padding(.top, RX.Space.s3)
                         SubMetricRow([
                             .init("User", value: RXFormat.oneDecimal(Double(summary.sumUser)), unit: "%", swatch: .rxAccent),
                             .init("System", value: RXFormat.oneDecimal(Double(summary.sumSystem)), unit: "%", swatch: .rxSeries2),
@@ -340,11 +340,7 @@ public struct MemoryCard: View {
 
 /// Wraps short items onto a second line when the card is narrow.
 struct FlowRow<Content: View>: View {
-    let content: Content
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
+    @ViewBuilder let content: Content
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: RX.Space.s4) { content }
@@ -399,7 +395,7 @@ struct UsageListRow<Bar: View>: View {
     let name: String
     let value: String
     let detail: String
-    var activeDotColor: Color? = nil
+    var activeDotColor: Color?
     let bar: Bar
 
     @State private var isHovered = false
@@ -453,7 +449,7 @@ struct UsageListRow<Bar: View>: View {
         )
         .animation(.easeOut(duration: 0.14), value: isHovered)
         #if os(macOS)
-        .onHover { isHovered = $0 }
+            .onHover { isHovered = $0 }
         #endif
     }
 }

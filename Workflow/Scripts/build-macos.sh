@@ -1,6 +1,7 @@
 #!/bin/bash
 
-# Build the Mac app (native macOS, universal arm64/x86_64).
+# Build the Mac app (native macOS; Release is universal arm64/x86_64, Debug
+# defaults to the host architecture unless UNIVERSAL=1 is set).
 #
 # Signed ad hoc, so a local build never asks for the keychain. The Release
 # workflow passes its Developer ID through CODE_SIGN_IDENTITY (and
@@ -41,14 +42,22 @@ if [[ "$CODE_SIGN_IDENTITY" == "-" ]]; then
     EXTRA_BUILD_ARGS=(ENABLE_HARDENED_RUNTIME=NO)
 fi
 
+if [[ "$CONFIGURATION" == "Release" || "${UNIVERSAL:-0}" == "1" ]]; then
+    BUILD_ARCHS="arm64 x86_64"
+    ONLY_ACTIVE_ARCH="NO"
+else
+    BUILD_ARCHS="$(uname -m)"
+    ONLY_ACTIVE_ARCH="YES"
+fi
+
 xcodebuild \
     -workspace "$ROOT_DIR/App.xcworkspace" \
     -scheme Tamio \
     -configuration "$CONFIGURATION" \
     -destination 'generic/platform=macOS' \
     -derivedDataPath "$DERIVED_DATA_PATH" \
-    ARCHS='arm64 x86_64' \
-    ONLY_ACTIVE_ARCH=NO \
+    ARCHS="$BUILD_ARCHS" \
+    ONLY_ACTIVE_ARCH="$ONLY_ACTIVE_ARCH" \
     CODE_SIGNING_ALLOWED=YES \
     CODE_SIGN_IDENTITY="$CODE_SIGN_IDENTITY" \
     CODE_SIGN_STYLE=Manual \

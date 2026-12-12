@@ -17,7 +17,7 @@ struct MacAssistantSidebar: View {
     @Bindable var assistant: ServerAssistant
     @Bindable var bridge: AssistantAgentBridge
     @Binding var searchText: String
-    var searchFocusTrigger: UUID? = nil
+    var searchFocusTrigger: UUID?
     let matchedSearchIDs: Set<UUID>?
     let onNewConversation: () -> Void
     let onNewFromTemplate: (AssistantChatTemplate) -> Void
@@ -38,11 +38,10 @@ struct MacAssistantSidebar: View {
 
     private var visibleConversations: [AssistantConversation] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        var list: [AssistantConversation]
-        if !query.isEmpty, let matchedSearchIDs {
-            list = assistant.conversations.filter { matchedSearchIDs.contains($0.id) }
+        var list: [AssistantConversation] = if !query.isEmpty, let matchedSearchIDs {
+            assistant.conversations.filter { matchedSearchIDs.contains($0.id) }
         } else {
-            list = assistant.conversations
+            assistant.conversations
         }
         if pinnedOnly {
             list = list.filter(\.isPinned)
@@ -448,7 +447,7 @@ private struct MacConversationSidebarRow: View {
             }
             .buttonStyle(.plain)
 
-            if isHovered && !isRunning {
+            if isHovered, !isRunning {
                 HStack(spacing: 2) {
                     rowActionButton(
                         conversation.isPinned ? "pin.slash" : "pin",
@@ -512,10 +511,10 @@ struct AssistantSidebarResizeHandle: View {
 
     private func syncCursor() {
         let shouldShow = isHovered || isDragging
-        if shouldShow && !cursorPushed {
+        if shouldShow, !cursorPushed {
             NSCursor.resizeLeftRight.push()
             cursorPushed = true
-        } else if !shouldShow && cursorPushed {
+        } else if !shouldShow, cursorPushed {
             NSCursor.pop()
             cursorPushed = false
         }

@@ -8,7 +8,7 @@
 import Foundation
 
 public extension RDMachine {
-    enum RedactedLevel: Int, Codable {
+    enum RedactedLevel: Int, Codable, Sendable {
         case none = 0
         case sensitive = 1
         case all = 2
@@ -20,11 +20,11 @@ public extension RDMachine.RedactedLevel {
     var tooltip: String {
         switch self {
         case .none:
-            return String(localized: "Show Everything")
+            String(localized: "Show Everything")
         case .sensitive:
-            return String(localized: "Hide Addresses")
+            String(localized: "Hide Addresses")
         case .all:
-            return String(localized: "Hide Names and Addresses")
+            String(localized: "Hide Names and Addresses")
         }
     }
 }

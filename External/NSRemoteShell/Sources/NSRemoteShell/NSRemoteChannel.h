@@ -23,6 +23,8 @@ typedef CGSize (^NSRemoteChannelTerminalSizeBlock)(void);
 @property (nonatomic, nullable, readonly, assign) LIBSSH2_CHANNEL *representedChannel;
 
 @property (nonatomic, readonly) BOOL channelCompleted;
+@property (nonatomic, readonly) BOOL hasPendingReadData;
+@property (nonatomic, readonly) BOOL transportFailed;
 
 @property (nonatomic, readonly, assign) int exitStatus;
 

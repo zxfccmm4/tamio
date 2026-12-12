@@ -84,6 +84,7 @@ struct ServerEditorDialog: View {
         let typed = draft.username.trimmingCharacters(in: .whitespaces)
         return typed.isEmpty ? RDMachine.defaultUsername : typed
     }
+
     var isDirty: Bool { draft != loaded }
 
     var existingGroups: [String] {
@@ -291,7 +292,7 @@ struct ServerEditorDialog: View {
     /// the identity's name already does, so they stand apart from stored ones.
     func keyTitle(_ identity: RDIdentity) -> String {
         let agent = identity.agentName.flatMap { identity.displayName.contains($0) ? nil : $0 }
-        return [identity.displayName, agent, identity.keyAlgorithm?.uppercased()].compactMap { $0 }.joined(separator: " · ")
+        return [identity.displayName, agent, identity.keyAlgorithm?.uppercased()].compactMap(\.self).joined(separator: " · ")
     }
 
     var credentialsSection: some View {
@@ -679,13 +680,13 @@ struct ServerEditorDialog: View {
     func credentialsProblem() -> String? {
         switch draft.credential {
         case .password where draft.password.isEmpty:
-            return String(localized: "Type the password.")
+            String(localized: "Type the password.")
         case .key where draft.key == nil:
-            return keys.isEmpty
+            keys.isEmpty
                 ? String(localized: "Add a key with New Key…")
                 : String(localized: "Choose a key, or add one with New Key…")
         default:
-            return nil
+            nil
         }
     }
 
@@ -825,7 +826,7 @@ struct ServerEditorDialog: View {
                     }
                 } else {
                     credentialsError = [String(localized: "\(host) did not let \(username) in without a password or key."), wanted]
-                        .compactMap { $0 }.joined(separator: " ")
+                        .compactMap(\.self).joined(separator: " ")
                 }
             }
         }

@@ -7,12 +7,13 @@
 
 import Combine
 import MachineStatusView
-import TamioModule
 import SwiftUI
+import TamioModule
 
+@MainActor
 extension MenubarStatusItem {
     /// The cat's pace follows CPU load; the title shows upload and download speed.
-    @MainActor func observeSession() {
+    func observeSession() {
         // objectWillChange fires before the change lands; the short debounce on
         // the main run loop reads the new values.
         session.objectWillChange
@@ -33,7 +34,7 @@ extension MenubarStatusItem {
             .store(in: &cancellables)
     }
 
-    @MainActor func refreshFromSession() {
+    func refreshFromSession() {
         let speed: CatSpeed
         if session.phase != .connected || !session.status.hasData {
             speed = .broken

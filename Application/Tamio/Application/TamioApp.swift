@@ -30,24 +30,29 @@ struct TamioApp: App {
         Mac.installLegacyKeyStore()
         _ = TamioStore.shared
         CloudSync.shared.preferences = SyncedSettings.all
-        CloudSync.shared.start()
-        // Every server card shows live status without opening a monitor.
-        LiveStatusCenter.shared.start()
         PortForwardBackend.shared.reportProblem = { Dialogs.presentError(with: $0) }
-        // Agents reach the servers through the MCP server (Settings › MCP).
-        AgentBridge.shared.start()
         // Wire in-app AI Assistant approvals to each session's in-place composer gate
         // while keeping external MCP socket alerts routed through AgentBridge.
         AssistantPlatformHooks.shared.onInstallInlineApprovalBridge = { handler in
             AgentBridge.shared.inlineApprovalHandler = handler
         }
         AssistantAgentBridge.shared.install()
-        // Release builds look for new versions (Sparkle) once a day.
-        UpdateCenter.shared.start()
 
         // Shared file-transfer core lives in TamioModule; register the
         // platform UI handler it delegates to.
         FileTransferInterface.uiHandler = MacFileTransferUIHandler()
+
+        // Defer network, iCloud, MCP socket, and updater startup until after
+        // the initial scene mounts so the first window frame appears promptly.
+        DispatchQueue.main.async {
+            CloudSync.shared.start()
+            // Every server card shows live status without opening a monitor.
+            LiveStatusCenter.shared.start()
+            // Agents reach the servers through the MCP server (Settings › MCP).
+            AgentBridge.shared.start()
+            // Release builds look for new versions (Sparkle) once a day.
+            UpdateCenter.shared.start()
+        }
 
         NSLog("static main completed")
     }
@@ -280,6 +285,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_: Notification) {
         AgentSocket.shared.stop()
+        SSHConnectionPool.shared.evictAll()
+        TamioStore.shared.flushPendingWrites(wait: true)
     }
 
     /// Set once the user agreed to quit, so the quit that follows goes through.
@@ -292,6 +299,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor func finalizeBeforeForcedExit() {
         AgentSocket.shared.stop()
+        SSHConnectionPool.shared.evictAll()
+        TamioStore.shared.flushPendingWrites(wait: true)
         UserDefaults.standard.synchronize()
     }
 
@@ -351,7 +360,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] notification in
                 guard let self, let window = notification.object as? NSWindow, Mac.isOrdinaryWindow(window) else { return }
                 if !Mac.hasVisibleWindow(excluding: window) {
-                    self.enterBackgroundResidency(closing: window)
+                    enterBackgroundResidency(closing: window)
                 }
                 DispatchQueue.main.async { [weak self] in
                     self?.updateWindowStatus()

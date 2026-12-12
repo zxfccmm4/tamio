@@ -1,6 +1,6 @@
-import TamioDesign
 import Runestone
 import SwiftUI
+import TamioDesign
 import UIKit
 
 /// Editor colours drawn from the app's tokens, so the editor reads as part of

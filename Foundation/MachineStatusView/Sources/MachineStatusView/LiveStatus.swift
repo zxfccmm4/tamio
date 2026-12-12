@@ -81,7 +81,7 @@ public final class LiveStatusCenter: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self else { return }
-                for session in self.sessions.values {
+                for session in sessions.values {
                     session.reevaluateRefreshDelay()
                 }
             }
@@ -179,8 +179,8 @@ public final class LiveStatusCenter: ObservableObject {
             // does not wake slightly before expiry and reschedule immediately.
             try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow) + 0.25))
             guard let self, !Task.isCancelled else { return }
-            self.sync()
-            self.scheduleLeaseSweep()
+            sync()
+            scheduleLeaseSweep()
         }
     }
 
@@ -211,13 +211,12 @@ public final class LiveStatusCenter: ObservableObject {
         leasedUntil = leasedUntil.filter { $0.value > now }
         let store = TamioStore.shared
         let allFollowable = store.machineGroup.machines.filter(Self.canFollow)
-        let wanted: [RDMachine]
-        if windowVisible, isEnabled {
-            wanted = allFollowable
+        let wanted: [RDMachine] = if windowVisible, isEnabled {
+            allFollowable
         } else if isEnabled, !leasedUntil.isEmpty {
-            wanted = allFollowable.filter { leasedUntil[$0.id] != nil }
+            allFollowable.filter { leasedUntil[$0.id] != nil }
         } else {
-            wanted = []
+            []
         }
         let openIDs = Set(MonitorCenter.shared.sessions.map(\.machine.id))
         let wantedIDs = Set(wanted.map(\.id)).union(openIDs)

@@ -202,7 +202,7 @@ public enum OpenSSHConfigScanner {
                     for pattern in patterns {
                         let paths = try includePaths(pattern, location: location)
                         for child in paths {
-                            children.append(try visit(child, depth: depth + 1))
+                            try children.append(visit(child, depth: depth + 1))
                         }
                     }
                     lines.append(.include(children))

@@ -238,20 +238,18 @@ enum MCPClientInstaller {
         var inTamioSection = false
         for raw in lines {
             let trimmed = raw.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("[") && trimmed.hasSuffix("]") {
+            if trimmed.hasPrefix("["), trimmed.hasSuffix("]") {
                 inTamioSection = (trimmed == "[mcp_servers.tamio]")
                 continue
             }
-            if inTamioSection, !trimmed.hasPrefix("#") {
-                if let eq = trimmed.firstIndex(of: "=") {
-                    let key = trimmed[..<eq].trimmingCharacters(in: .whitespaces)
-                    if key == "command" {
-                        var value = trimmed[trimmed.index(after: eq)...].trimmingCharacters(in: .whitespaces)
-                        if (value.hasPrefix("\"") && value.hasSuffix("\"")) || (value.hasPrefix("'") && value.hasSuffix("'")) {
-                            value = String(value.dropFirst().dropLast())
-                        }
-                        return value.replacingOccurrences(of: "\\\"", with: "\"").replacingOccurrences(of: "\\\\", with: "\\")
+            if inTamioSection, !trimmed.hasPrefix("#"), let eq = trimmed.firstIndex(of: "=") {
+                let key = trimmed[..<eq].trimmingCharacters(in: .whitespaces)
+                if key == "command" {
+                    var value = trimmed[trimmed.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+                    if (value.hasPrefix("\"") && value.hasSuffix("\"")) || (value.hasPrefix("'") && value.hasSuffix("'")) {
+                        value = String(value.dropFirst().dropLast())
                     }
+                    return value.replacingOccurrences(of: "\\\"", with: "\"").replacingOccurrences(of: "\\\\", with: "\\")
                 }
             }
         }
@@ -276,7 +274,7 @@ enum MCPClientInstaller {
         var skipping = false
         for line in lines {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("[") && trimmed.hasSuffix("]") {
+            if trimmed.hasPrefix("["), trimmed.hasSuffix("]") {
                 if trimmed == "[mcp_servers.tamio]" || trimmed.hasPrefix("[mcp_servers.tamio.") {
                     skipping = true
                     continue

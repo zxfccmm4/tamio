@@ -7,12 +7,12 @@
 //  preferences (General, Connection, About).
 //
 
+import AppKit
+import MachineStatusView
+import SwiftUI
 import TamioDesign
 import TamioModule
 import TamioTerminal
-import MachineStatusView
-import AppKit
-import SwiftUI
 
 struct SettingsView: View {
     /// Passed without `@ObservedObject` / `@EnvironmentObject` at the root so keeping
@@ -682,20 +682,20 @@ private struct UpdateSettings: View {
 
     private var statusTint: Color {
         switch center.state {
-        case .upToDate: return .rxSuccess
-        case .available, .downloading, .installing, .readyToRelaunch, .relaunching: return .rxAccent
-        case .failed: return .rxDanger
-        case .checking: return .rxInkSecondary
-        case .idle: return center.available != nil ? .rxAccent : .rxInkTertiary
+        case .upToDate: .rxSuccess
+        case .available, .downloading, .installing, .readyToRelaunch, .relaunching: .rxAccent
+        case .failed: .rxDanger
+        case .checking: .rxInkSecondary
+        case .idle: center.available != nil ? .rxAccent : .rxInkTertiary
         }
     }
 
     private var actionTitle: LocalizedStringKey {
         switch center.state {
-        case .readyToRelaunch: return "Install & Relaunch…"
-        case .available: return "View Update…"
-        case .downloading, .installing, .relaunching: return "Show Progress…"
-        default: return "Check for Updates…"
+        case .readyToRelaunch: "Install & Relaunch…"
+        case .available: "View Update…"
+        case .downloading, .installing, .relaunching: "Show Progress…"
+        default: "Check for Updates…"
         }
     }
 
@@ -784,7 +784,7 @@ private struct AcknowledgementSettings: View {
                 }
                 .buttonStyle(.rx)
             }
-            RXFormRow("Libraries & imagery", description: "libssh2 · NSRemoteShell · XMLCoder · SymbolPicker · Keychain · MarkdownView · NASA Blue & Black Marble (Public Domain)") {
+            RXFormRow("Libraries & imagery", description: "libssh2 · NSRemoteShell · SymbolPicker · Keychain · MarkdownView · NASA Blue & Black Marble (Public Domain)") {
                 Link(destination: URL(string: "https://libssh2.org")!) {
                     Label("libssh2.org", rx: "arrow.up.right.square")
                 }
@@ -847,11 +847,11 @@ enum MacAboutMetadata {
 
     static var architecture: String {
         #if arch(arm64)
-            return "Apple Silicon"
+            "Apple Silicon"
         #elseif arch(x86_64)
-            return "Intel"
+            "Intel"
         #else
-            return "macOS"
+            "macOS"
         #endif
     }
 
@@ -1136,8 +1136,8 @@ enum AboutDocument: String, Identifiable {
 
     var title: String {
         switch self {
-        case .license: return String(localized: "License")
-        case .agreement: return String(localized: "End User License Agreement")
+        case .license: String(localized: "License")
+        case .agreement: String(localized: "End User License Agreement")
         }
     }
 

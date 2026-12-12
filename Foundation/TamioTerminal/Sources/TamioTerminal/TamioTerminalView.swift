@@ -66,25 +66,33 @@ import SwiftUI
 public struct TamioTerminalView: Sendable {
     nonisolated let session: TamioTerminalSession
 
-    nonisolated public init() { session = TamioTerminalSession() }
+    public nonisolated init() { session = TamioTerminalSession() }
 
     /// A terminal running a shell on this Mac, Ghostty's own way, instead of
     /// showing an SSH session's output: the user's login shell in their home
     /// folder. Input and output never pass through Tamio.
-    nonisolated public init(localShell: Bool) { session = TamioTerminalSession(localShell: localShell) }
+    public nonisolated init(localShell: Bool) { session = TamioTerminalSession(localShell: localShell) }
 
-    nonisolated public func write(_ string: String) {
-        session.transcript.append(string)
-        session.output.write(Data(string.utf8))
+    public nonisolated func write(_ string: String) {
+        guard !string.isEmpty else { return }
+        let data = Data(string.utf8)
+        session.transcript.append(data)
+        session.output.write(data)
     }
 
-    nonisolated public func setTerminalFontSize(with size: Int, preferConfigured: Bool = false) {
+    public nonisolated func write(_ data: Data) {
+        guard !data.isEmpty else { return }
+        session.transcript.append(data)
+        session.output.write(data)
+    }
+
+    public nonisolated func setTerminalFontSize(with size: Int, preferConfigured: Bool = false) {
         session.callbacks.setFontSize(size)
         let session = session
         DispatchQueue.main.async { session.applyFontSize(preferConfigured: preferConfigured) }
     }
 
-    nonisolated public func requestTerminalSize() -> CGSize { session.callbacks.terminalSize }
+    public nonisolated func requestTerminalSize() -> CGSize { session.callbacks.terminalSize }
 
     /// For a terminal kept mounted while another page is shown: a hidden
     /// terminal stops rendering and gives up keyboard focus (so typing never
@@ -103,12 +111,12 @@ public struct TamioTerminalView: Sendable {
     }
 
     /// Returns the recent plain-text transcript captured from this session's output.
-    nonisolated public func readTranscript() -> String {
+    public nonisolated func readTranscript() -> String {
         session.transcript.snapshot()
     }
 
     /// Sends text through the terminal's input callback (e.g. from a snippet panel or custom bar).
-    nonisolated public func sendInputText(_ text: String) {
+    public nonisolated func sendInputText(_ text: String) {
         session.callbacks.receiveInput(Data(text.utf8))
     }
 
@@ -131,32 +139,32 @@ public struct TamioTerminalView: Sendable {
     #endif
 
     @discardableResult
-    nonisolated public func setupBufferChain(callback: ((String) -> Void)?) -> Self {
+    public nonisolated func setupBufferChain(callback: ((String) -> Void)?) -> Self {
         session.callbacks.setInput(callback)
         return self
     }
 
     @discardableResult
-    nonisolated public func setupTitleChain(callback: ((String) -> Void)?) -> Self {
+    public nonisolated func setupTitleChain(callback: ((String) -> Void)?) -> Self {
         session.callbacks.setTitle(callback)
         return self
     }
 
     @discardableResult
-    nonisolated public func setupBellChain(callback: (() -> Void)?) -> Self {
+    public nonisolated func setupBellChain(callback: (() -> Void)?) -> Self {
         session.callbacks.setBell(callback)
         return self
     }
 
     @discardableResult
-    nonisolated public func setupSizeChain(callback: ((CGSize) -> Void)?) -> Self {
+    public nonisolated func setupSizeChain(callback: ((CGSize) -> Void)?) -> Self {
         session.callbacks.setResize(callback)
         return self
     }
 
     /// Called when a local shell has exited.
     @discardableResult
-    nonisolated public func setupCloseChain(callback: (() -> Void)?) -> Self {
+    public nonisolated func setupCloseChain(callback: (() -> Void)?) -> Self {
         session.callbacks.setClose(callback)
         return self
     }
@@ -186,81 +194,113 @@ private struct TerminalSurfaceHost {
     }
 #endif
 
-/// Bounded ANSI-stripped transcript for fast scrollback search counts and export.
+/// Bounded raw-output ring buffer that strips ANSI escapes lazily on `snapshot()`,
+/// keeping high-throughput terminal streaming O(1) per chunk without per-chunk parsing.
 final class TerminalTranscriptBuffer: @unchecked Sendable {
     private let lock = NSLock()
-    private var text = ""
-    private let maxCharacters = 256_000
+    private var chunks: [Data] = []
+    private var headIndex = 0
+    private var totalBytes = 0
+    private let maxBytes = 512_000
 
     func append(_ raw: String) {
-        let stripped = Self.stripANSI(raw)
-        guard !stripped.isEmpty else { return }
+        guard !raw.isEmpty else { return }
+        append(Data(raw.utf8))
+    }
+
+    func append(_ data: Data) {
+        guard !data.isEmpty else { return }
         lock.lock()
         defer { lock.unlock() }
-        text.append(stripped)
-        if text.count > maxCharacters {
-            text.removeFirst(text.count - maxCharacters)
+        if data.count >= maxBytes {
+            chunks.removeAll(keepingCapacity: true)
+            headIndex = 0
+            let tail = Data(data.suffix(maxBytes))
+            chunks.append(tail)
+            totalBytes = tail.count
+            return
+        }
+        chunks.append(data)
+        totalBytes += data.count
+        while totalBytes > maxBytes, headIndex < chunks.count {
+            totalBytes -= chunks[headIndex].count
+            chunks[headIndex] = Data()
+            headIndex += 1
+        }
+        if headIndex > 64, headIndex * 2 >= chunks.count {
+            chunks.removeFirst(headIndex)
+            headIndex = 0
         }
     }
 
     func snapshot() -> String {
-        lock.lock()
-        defer { lock.unlock() }
-        return text
+        let combined: Data = lock.withLock {
+            guard totalBytes > 0 else { return Data() }
+            var out = Data()
+            out.reserveCapacity(totalBytes)
+            for idx in headIndex ..< chunks.count {
+                out.append(chunks[idx])
+            }
+            return out
+        }
+        guard !combined.isEmpty else { return "" }
+        return Self.stripANSIBytes(combined)
     }
 
-    private static func stripANSI(_ input: String) -> String {
-        var result = String()
-        result.reserveCapacity(input.count)
-        var i = input.startIndex
-        while i < input.endIndex {
-            let ch = input[i]
-            if ch == "\u{1B}" {
-                let next = input.index(after: i)
-                if next < input.endIndex {
-                    let intro = input[next]
-                    if intro == "[" {
-                        // CSI sequence: ESC [ ... final byte 0x40-0x7E
-                        var j = input.index(after: next)
-                        while j < input.endIndex {
-                            if let ascii = input[j].asciiValue, ascii >= 0x40, ascii <= 0x7E {
-                                j = input.index(after: j)
-                                break
+    private static func stripANSIBytes(_ data: Data) -> String {
+        var cleaned = [UInt8]()
+        cleaned.reserveCapacity(data.count)
+        data.withUnsafeBytes { rawBuf in
+            guard let bytes = rawBuf.bindMemory(to: UInt8.self).baseAddress else { return }
+            let count = rawBuf.count
+            var i = 0
+            // Skip any orphaned UTF-8 continuation bytes left after ring eviction.
+            while i < count, (bytes[i] & 0xC0) == 0x80 {
+                i += 1
+            }
+            while i < count {
+                let b = bytes[i]
+                if b == 0x1B {
+                    let next = i + 1
+                    if next < count {
+                        let intro = bytes[next]
+                        if intro == 0x5B { // '[' CSI sequence: ESC [ ... final byte 0x40-0x7E
+                            var j = next + 1
+                            while j < count {
+                                let c = bytes[j]
+                                j += 1
+                                if c >= 0x40, c <= 0x7E { break }
                             }
-                            j = input.index(after: j)
-                        }
-                        i = j
-                        continue
-                    } else if intro == "]" {
-                        // OSC sequence: ESC ] ... BEL or ESC \
-                        var j = input.index(after: next)
-                        while j < input.endIndex {
-                            if input[j] == "\u{07}" {
-                                j = input.index(after: j)
-                                break
-                            }
-                            if input[j] == "\u{1B}" {
-                                let afterEsc = input.index(after: j)
-                                if afterEsc < input.endIndex, input[afterEsc] == "\\" {
-                                    j = input.index(after: afterEsc)
+                            i = j
+                            continue
+                        } else if intro == 0x5D { // ']' OSC sequence: ESC ] ... BEL or ESC \
+                            var j = next + 1
+                            while j < count {
+                                let c = bytes[j]
+                                if c == 0x07 {
+                                    j += 1
                                     break
                                 }
+                                if c == 0x1B, j + 1 < count, bytes[j + 1] == 0x5C {
+                                    j += 2
+                                    break
+                                }
+                                j += 1
                             }
-                            j = input.index(after: j)
+                            i = j
+                            continue
                         }
-                        i = j
-                        continue
                     }
+                    i = min(count, next + 1)
+                    continue
                 }
-                i = next < input.endIndex ? input.index(after: next) : input.endIndex
-                continue
+                if b != 0x0D { // Strip CR
+                    cleaned.append(b)
+                }
+                i += 1
             }
-            if ch != "\r" {
-                result.append(ch)
-            }
-            i = input.index(after: i)
         }
-        return result
+        return String(decoding: cleaned, as: UTF8.self)
     }
 }
 
@@ -332,8 +372,8 @@ private final class TerminalPresentation: NSObject, TerminalSurfaceTitleDelegate
     private var hasExplicitFontOverride = false
     private var didAttach = false
 
-    // SSH workers may release the last session reference. Ghostty's coordinator
-    // requires main-actor teardown, including destruction of this view's fields.
+    /// SSH workers may release the last session reference. Ghostty's coordinator
+    /// requires main-actor teardown, including destruction of this view's fields.
     isolated deinit {
         NotificationCenter.default.removeObserver(self)
         clipboardNotice.cancel()
@@ -395,7 +435,7 @@ private final class TerminalPresentation: NSObject, TerminalSurfaceTitleDelegate
         _ = view.performBindingAction("set_font_size:\(Self.surfaceFontSize(size))")
     }
 
-    func terminalDidAttachSurface(_ surface: TerminalSurface) {
+    func terminalDidAttachSurface(_: TerminalSurface) {
         if !didAttach {
             if hasExplicitFontOverride {
                 _ = view.performBindingAction("set_font_size:\(Self.surfaceFontSize(Double(callbacks.fontSize)))")

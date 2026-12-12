@@ -1,9 +1,9 @@
-import TamioDesign
 import SwiftUI
+import TamioDesign
 
 struct ConfigThemePicker: View {
     @Binding var value: String
-    var onClear: (() -> Void)? = nil
+    var onClear: (() -> Void)?
     @State private var search = ""
     @State private var darkSide = false
     private var sides: (light: String, dark: String)? { ConfigDocument.themeSides(value) }
@@ -12,11 +12,12 @@ struct ConfigThemePicker: View {
         guard let sides else { return value }
         return darkSide ? sides.dark : sides.light
     }
+
     private func select(_ name: String) {
         if let sides {
             let light = darkSide ? sides.light : name
             let dark = darkSide ? name : sides.dark
-            if light.isEmpty && dark.isEmpty {
+            if light.isEmpty, dark.isEmpty {
                 clearTheme()
             } else {
                 value = "light:\(light),dark:\(dark)"
@@ -27,6 +28,7 @@ struct ConfigThemePicker: View {
             value = name
         }
     }
+
     private func clearTheme() {
         if let onClear {
             onClear()
@@ -34,6 +36,7 @@ struct ConfigThemePicker: View {
             value = ""
         }
     }
+
     var body: some View {
         VStack(alignment: .leading, spacing: RX.Space.s3) {
             HStack(spacing: RX.Space.s3) {
@@ -46,10 +49,10 @@ struct ConfigThemePicker: View {
                         value = selected
                     }
                 }))
-                    .rxSwitchToggle()
-                    .controlSize(.small)
-                    .tint(.rxAccent)
-                    .font(.rxBody)
+                .rxSwitchToggle()
+                .controlSize(.small)
+                .tint(.rxAccent)
+                .font(.rxBody)
                 if dual {
                     RXSegmented(selection: $darkSide, options: [.init(false, "Light"), .init(true, "Dark")], caps: false)
                 }
@@ -70,7 +73,7 @@ struct ConfigThemePicker: View {
                         .help(ConfigLayout.tr("theme.remove_help", default: "Use no theme; the base colors below apply"))
                 }
             }
-            if !selected.isEmpty && ConfigCatalog.shared.themes[selected] == nil {
+            if !selected.isEmpty, ConfigCatalog.shared.themes[selected] == nil {
                 HelpText(String(format: ConfigLayout.tr("theme.not_bundled_warning", default: "“%@” is not a bundled theme, so it is not applied. Pick one below."), selected), isError: true)
             }
             ScrollView {

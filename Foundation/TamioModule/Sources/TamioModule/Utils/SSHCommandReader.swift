@@ -7,7 +7,7 @@
 
 import Foundation
 
-public struct SSHCommandReader: Codable, Equatable {
+public struct SSHCommandReader: Codable, Equatable, Sendable {
     public let remoteAddress: String
     public let remotePort: String
     public let username: String

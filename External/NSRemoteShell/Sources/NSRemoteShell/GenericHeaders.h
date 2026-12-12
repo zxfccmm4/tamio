@@ -169,4 +169,10 @@ usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT); \
 // shutdown any associated resources and will soon be release
 - (void)unsafeDisconnectAndPrepareForRelease;
 
+@optional
+// YES when a capped per-tick drain left more ready data to service immediately.
+@property (nonatomic, readonly) BOOL hasPendingIO;
+// YES when libssh2 returned a non-EAGAIN transport/channel error on the underlying session.
+@property (nonatomic, readonly) BOOL transportFailed;
+
 @end

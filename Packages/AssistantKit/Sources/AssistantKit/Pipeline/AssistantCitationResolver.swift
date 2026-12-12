@@ -21,6 +21,8 @@ public nonisolated enum AssistantCitationResolver {
     ///   - stripUnresolved: When `true`, removes dangling citation markers that neither match
     ///     `references` nor have a Markdown footnote definition (`[^label]: ...`).
     /// - Returns: Rewritten Markdown with resolved links and untouched code/math/footnote regions.
+    private static let alphanumerics = CharacterSet.alphanumerics
+
     public static func resolve(
         in markdown: String,
         references: [Int: String],
@@ -28,58 +30,72 @@ public nonisolated enum AssistantCitationResolver {
     ) -> String {
         guard !markdown.isEmpty, markdown.contains("[^") else { return markdown }
 
-        let definedFootnotes = definedFootnoteLabels(in: markdown)
-        let lines = splitPreservingLineEndings(markdown)
+        let definedFootnotes: Set<String> = markdown.contains("]:") ? definedFootnoteLabels(in: markdown) : []
+        var safeEscapedReferences: [Int: String] = [:]
+        safeEscapedReferences.reserveCapacity(references.count)
+        for (idx, url) in references where isSafeReferenceURL(url) {
+            safeEscapedReferences[idx] = escapeMarkdownDestination(url)
+        }
+
         var output = ""
-        output.reserveCapacity(markdown.count + 64)
+        output.reserveCapacity(markdown.utf8.count + 64)
 
         var activeFenceChar: Character?
         var activeFenceLen = 0
         var inDisplayDollarMath = false
         var inDisplayBracketMath = false
 
-        for line in lines {
-            let (content, ending) = stripLineEnding(line)
-
+        forEachLine(in: markdown) { fullLine, content, ending in
             // 1. Track fenced code blocks (``` or ~~~)
             if let fence = parseFenceLine(content) {
                 if let current = activeFenceChar {
-                    if fence.char == current && fence.length >= activeFenceLen && fence.info.isEmpty {
+                    if fence.char == current, fence.length >= activeFenceLen, fence.info.isEmpty {
                         activeFenceChar = nil
                         activeFenceLen = 0
                     }
-                    output.append(line)
-                    continue
-                } else if !inDisplayDollarMath && !inDisplayBracketMath {
+                    output.append(contentsOf: fullLine)
+                    return
+                } else if !inDisplayDollarMath, !inDisplayBracketMath {
                     activeFenceChar = fence.char
                     activeFenceLen = fence.length
-                    output.append(line)
-                    continue
+                    output.append(contentsOf: fullLine)
+                    return
                 }
             }
 
             if activeFenceChar != nil {
-                output.append(line)
-                continue
+                output.append(contentsOf: fullLine)
+                return
             }
 
             // 2. Preserve Markdown footnote definition lines (`[^label]: ...`) verbatim at line start
             if isFootnoteDefinitionLine(content) {
-                output.append(line)
-                continue
+                output.append(contentsOf: fullLine)
+                return
             }
 
-            // 3. Rewrite inline outside code spans & math spans
+            // 3. Fast path: line cannot open/close display math and has no citation marker
+            if !inDisplayDollarMath,
+               !inDisplayBracketMath,
+               !content.contains("[^"),
+               !content.contains("$$"),
+               !content.contains("\\[")
+            {
+                output.append(contentsOf: fullLine)
+                return
+            }
+
+            // 4. Rewrite inline outside code spans & math spans
             let rewritten = rewriteInline(
                 content,
-                references: references,
+                safeEscapedReferences: safeEscapedReferences,
                 definedFootnotes: definedFootnotes,
                 stripUnresolved: stripUnresolved,
                 inDisplayDollarMath: &inDisplayDollarMath,
                 inDisplayBracketMath: &inDisplayBracketMath
             )
             output.append(rewritten)
-            output.append(ending)
+            output.append(contentsOf: ending)
         }
 
         return output
@@ -88,15 +104,15 @@ public nonisolated enum AssistantCitationResolver {
     /// Scans `markdown` (outside fenced code blocks) for Markdown footnote definitions
     /// (`[^label]: ...`) and returns the set of defined labels.
     public static func definedFootnoteLabels(in markdown: String) -> Set<String> {
+        guard markdown.contains("]:") else { return [] }
         var labels = Set<String>()
         var activeFenceChar: Character?
         var activeFenceLen = 0
 
-        for rawLine in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = rawLine.hasSuffix("\r") ? String(rawLine.dropLast()) : String(rawLine)
-            if let fence = parseFenceLine(line) {
+        forEachLine(in: markdown) { _, content, _ in
+            if let fence = parseFenceLine(content) {
                 if let current = activeFenceChar {
-                    if fence.char == current && fence.length >= activeFenceLen && fence.info.isEmpty {
+                    if fence.char == current, fence.length >= activeFenceLen, fence.info.isEmpty {
                         activeFenceChar = nil
                         activeFenceLen = 0
                     }
@@ -104,10 +120,10 @@ public nonisolated enum AssistantCitationResolver {
                     activeFenceChar = fence.char
                     activeFenceLen = fence.length
                 }
-                continue
+                return
             }
-            guard activeFenceChar == nil else { continue }
-            if let label = extractFootnoteDefinitionLabel(line) {
+            guard activeFenceChar == nil else { return }
+            if let label = extractFootnoteDefinitionLabel(content) {
                 labels.insert(label)
             }
         }
@@ -117,8 +133,8 @@ public nonisolated enum AssistantCitationResolver {
     // MARK: - Inline Scanner
 
     private static func rewriteInline(
-        _ line: String,
-        references: [Int: String],
+        _ line: Substring,
+        safeEscapedReferences: [Int: String],
         definedFootnotes: Set<String>,
         stripUnresolved: Bool,
         inDisplayDollarMath: inout Bool,
@@ -242,7 +258,7 @@ public nonisolated enum AssistantCitationResolver {
                 if let closeBracket = findClosingBracket(in: chars, from: i + 2) {
                     let nextIdx = closeBracket + 1
                     // Leave already-linked Markdown `[^1](url)` or reference links `[^1][ref]` untouched.
-                    if nextIdx < count && (chars[nextIdx] == "(" || chars[nextIdx] == "[") {
+                    if nextIdx < count, chars[nextIdx] == "(" || chars[nextIdx] == "[" {
                         result.append(contentsOf: chars[i ... closeBracket])
                         i = nextIdx
                         continue
@@ -251,7 +267,7 @@ public nonisolated enum AssistantCitationResolver {
                     let inner = String(chars[(i + 2) ..< closeBracket])
                     if let replacement = resolveCitationToken(
                         inner: inner,
-                        references: references,
+                        safeEscapedReferences: safeEscapedReferences,
                         definedFootnotes: definedFootnotes,
                         stripUnresolved: stripUnresolved
                     ) {
@@ -278,7 +294,7 @@ public nonisolated enum AssistantCitationResolver {
 
     private static func resolveCitationToken(
         inner: String,
-        references: [Int: String],
+        safeEscapedReferences: [Int: String],
         definedFootnotes: Set<String>,
         stripUnresolved: Bool
     ) -> String? {
@@ -302,13 +318,13 @@ public nonisolated enum AssistantCitationResolver {
 
         guard !rawParts.isEmpty else { return nil }
 
-        // If every part is a positive integer index, resolve against `references`.
+        // If every part is a positive integer index, resolve against `safeEscapedReferences`.
         let numericIndices = rawParts.compactMap { Int($0) }
         if numericIndices.count == rawParts.count {
             var linked: [String] = []
             for idx in numericIndices {
-                if let urlString = references[idx], isSafeReferenceURL(urlString) {
-                    linked.append("[^\(idx)](\(escapeMarkdownDestination(urlString)))")
+                if let escapedURL = safeEscapedReferences[idx] {
+                    linked.append("[^\(idx)](\(escapedURL))")
                 }
             }
             if !linked.isEmpty {
@@ -318,7 +334,7 @@ public nonisolated enum AssistantCitationResolver {
         }
 
         // Non-numeric citation-like identifier (e.g. `[^src_1]`) without a footnote definition.
-        if stripUnresolved && isCitationIdentifier(trimmed) {
+        if stripUnresolved, isCitationIdentifier(trimmed) {
             return ""
         }
         return nil
@@ -346,7 +362,7 @@ public nonisolated enum AssistantCitationResolver {
     private static func isCitationIdentifier(_ token: String) -> Bool {
         guard !token.isEmpty, token.count <= 48 else { return false }
         return token.unicodeScalars.allSatisfy { scalar in
-            CharacterSet.alphanumerics.contains(scalar) || scalar == "_" || scalar == "-" || scalar == "."
+            alphanumerics.contains(scalar) || scalar == "_" || scalar == "-" || scalar == "."
         }
     }
 
@@ -414,8 +430,8 @@ public nonisolated enum AssistantCitationResolver {
         let info: String
     }
 
-    private static func parseFenceLine(_ line: String) -> FenceInfo? {
-        var rest = line[...]
+    private static func parseFenceLine(_ line: Substring) -> FenceInfo? {
+        var rest = line
         // Allow optional blockquote prefixes and up to 3 leading spaces.
         while true {
             var leadingSpaces = 0
@@ -443,8 +459,8 @@ public nonisolated enum AssistantCitationResolver {
         return FenceInfo(char: first, length: count, info: info)
     }
 
-    private static func extractFootnoteDefinitionLabel(_ line: String) -> String? {
-        var rest = line[...]
+    private static func extractFootnoteDefinitionLabel(_ line: Substring) -> String? {
+        var rest = line
         var spaces = 0
         while rest.first == " ", spaces < 3 {
             rest = rest.dropFirst()
@@ -459,37 +475,39 @@ public nonisolated enum AssistantCitationResolver {
         return label.isEmpty ? nil : label
     }
 
-    private static func isFootnoteDefinitionLine(_ line: String) -> Bool {
+    private static func isFootnoteDefinitionLine(_ line: Substring) -> Bool {
         extractFootnoteDefinitionLabel(line) != nil
     }
 
-    private static func splitPreservingLineEndings(_ text: String) -> [String] {
-        var lines: [String] = []
-        var start = text.startIndex
-        var idx = start
-        while idx < text.endIndex {
-            if text[idx] == "\n" {
-                let next = text.index(after: idx)
-                lines.append(String(text[start ..< next]))
-                start = next
-                idx = next
+    /// Splits `text` on UTF-8 LF (`0x0A`) bytes, recognizing CRLF (`\r\n`) cleanly
+    /// without treating `\r\n` as a single extended grapheme cluster.
+    private static func forEachLine(
+        in text: String,
+        _ body: (_ fullLine: Substring, _ content: Substring, _ ending: Substring) -> Void
+    ) {
+        let utf8 = text.utf8
+        var lineStart = utf8.startIndex
+        var idx = lineStart
+        while idx < utf8.endIndex {
+            if utf8[idx] == 0x0A {
+                let lineEnd = utf8.index(after: idx)
+                let contentEnd: String.Index
+                if idx > lineStart {
+                    let prev = utf8.index(before: idx)
+                    contentEnd = utf8[prev] == 0x0D ? prev : idx
+                } else {
+                    contentEnd = idx
+                }
+                body(text[lineStart ..< lineEnd], text[lineStart ..< contentEnd], text[contentEnd ..< lineEnd])
+                lineStart = lineEnd
+                idx = lineEnd
             } else {
-                idx = text.index(after: idx)
+                idx = utf8.index(after: idx)
             }
         }
-        if start < text.endIndex {
-            lines.append(String(text[start...]))
+        if lineStart < utf8.endIndex {
+            let full = text[lineStart ..< utf8.endIndex]
+            body(full, full, text[utf8.endIndex ..< utf8.endIndex])
         }
-        return lines
-    }
-
-    private static func stripLineEnding(_ line: String) -> (content: String, ending: String) {
-        if line.hasSuffix("\r\n") {
-            return (String(line.dropLast(2)), "\r\n")
-        }
-        if line.hasSuffix("\n") {
-            return (String(line.dropLast()), "\n")
-        }
-        return (line, "")
     }
 }

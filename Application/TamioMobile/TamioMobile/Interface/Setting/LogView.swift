@@ -358,7 +358,6 @@ struct LogView: View {
         }
     }
 
-    @ViewBuilder
     private var sessionMenuButtons: some View {
         ForEach(DiagnosticLogSource.allCases) { src in
             if src != .previous || model.hasPreviousLog || model.source == .previous {
@@ -468,7 +467,7 @@ struct LogView: View {
                     : String(localized: "Try clearing the active filter or search query.")
             )
         } actions: {
-            if !model.entries.isEmpty && (hasActiveToolbarState || !model.searchText.isEmpty) {
+            if !model.entries.isEmpty, hasActiveToolbarState || !model.searchText.isEmpty {
                 Button(String(localized: "Reset Filters")) {
                     HapticsPreference.impact()
                     model.resetFilters()

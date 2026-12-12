@@ -7,6 +7,7 @@
 //  so browsing goes on while files transfer on theirs.
 //
 
+import Darwin
 import Foundation
 import NSRemoteShell
 
@@ -45,6 +46,9 @@ public class FileBrowser: ObservableObject, Identifiable {
 
     @Published public fileprivate(set) var path: String
     @Published public private(set) var entries: [FileEntry] = []
+    /// Monotonic counter incremented every time `entries` is replaced so views
+    /// can key caches in O(1) without hashing or sampling entries.
+    public private(set) var entriesRevision: UInt64 = 0
     @Published public private(set) var isLoading = false
     @Published public private(set) var error: String?
     @Published public private(set) var back: [String] = []
@@ -114,12 +118,14 @@ public class FileBrowser: ObservableObject, Identifiable {
             switch result {
             case let .success(list):
                 error = nil
+                entriesRevision &+= 1
                 entries = list.sorted { lhs, rhs in
                     if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
                     return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
                 }
             case let .failure(failure):
                 error = failure.message
+                entriesRevision &+= 1
                 entries = []
             }
         }
@@ -137,6 +143,7 @@ public class FileBrowser: ObservableObject, Identifiable {
     public func rename(_ entry: FileEntry, to name: String) async -> FileBrowserError? {
         await move(entry.path, to: child(name))
     }
+
     /// Moves a file or folder to another path on the same side.
     public func move(_: String, to _: String) async -> FileBrowserError? { nil }
     public func delete(_: [FileEntry]) async -> FileBrowserError? { nil }
@@ -168,7 +175,7 @@ public final class LocalBrowser: FileBrowser {
         #endif
     }
 
-    public override init(path: String = LocalBrowser.defaultPath) {
+    override public init(path: String = LocalBrowser.defaultPath) {
         super.init(path: path)
     }
 
@@ -177,26 +184,36 @@ public final class LocalBrowser: FileBrowser {
     override func list(_ path: String) async -> Result<[FileEntry], FileBrowserError> {
         await Task.detached {
             let manager = FileManager.default
-            let url = URL(fileURLWithPath: path, isDirectory: true)
-            let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
             do {
                 // Hidden files are listed; the pane shows them when asked.
-                let urls = try manager.contentsOfDirectory(at: url, includingPropertiesForKeys: keys, options: [])
-                return .success(urls.map { item in
-                    let values = try? item.resourceValues(forKeys: Set(keys))
-                    let attributes = try? manager.attributesOfItem(atPath: item.path)
-                    let mode = (attributes?[.posixPermissions] as? NSNumber)?.uint16Value ?? 0
-                    let isDirectory = values?.isDirectory ?? false
-                    return FileEntry(
-                        name: item.lastPathComponent,
-                        path: item.path,
+                // A single Darwin.lstat per entry replaces separate URLResourceValues
+                // and attributesOfItem syscalls and avoids NSURL/NSDictionary churn.
+                let names = try manager.contentsOfDirectory(atPath: path)
+                let base = path == "/" ? "" : path
+                var items: [FileEntry] = []
+                items.reserveCapacity(names.count)
+                for name in names {
+                    let fullPath = "\(base)/\(name)"
+                    var st = stat()
+                    let ok = Darwin.lstat(fullPath, &st) == 0
+                    let fileType = ok ? (st.st_mode & S_IFMT) : 0
+                    let isDirectory = fileType == S_IFDIR
+                    let isLink = fileType == S_IFLNK
+                    let mode = ok ? UInt16(st.st_mode & 0o7777) : 0
+                    let modified: Date? = ok
+                        ? Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec) + TimeInterval(st.st_mtimespec.tv_nsec) / 1_000_000_000)
+                        : nil
+                    items.append(FileEntry(
+                        name: name,
+                        path: fullPath,
                         isDirectory: isDirectory,
-                        isLink: values?.isSymbolicLink ?? false,
-                        size: isDirectory ? nil : (values?.fileSize).map(Int64.init),
-                        modified: values?.contentModificationDate,
+                        isLink: isLink,
+                        size: (ok && !isDirectory) ? Int64(st.st_size) : nil,
+                        modified: modified,
                         permissions: Self.permissions(mode, directory: isDirectory)
-                    )
-                })
+                    ))
+                }
+                return .success(items)
             } catch {
                 return .failure(FileBrowserError(error.localizedDescription))
             }
@@ -259,7 +276,7 @@ public final class RemoteBrowser: FileBrowser {
     @Published public private(set) var connecting = false
     @Published public private(set) var isSudoActive = false
 
-    nonisolated(unsafe) private let shell: NSRemoteShell
+    private nonisolated(unsafe) let shell: NSRemoteShell
     private let identity: RDIdentity?
     /// Held strictly in memory for the current elevated SFTP session, never persisted.
     private var sessionSudoPassword: String?
@@ -291,10 +308,14 @@ public final class RemoteBrowser: FileBrowser {
     }
 
     /// The home folder of the user Tamio signs in as, unless the server
-    /// names another start folder.
+    /// names another start folder. Resolves `.` via SFTP REALPATH in a single
+    /// round trip on the open SFTP channel before falling back to `$HOME`.
     override func startingPath() async -> String? {
         guard server.startsInHomeFolder else { return nil }
         let result = await onShell(retryOnDisconnect: true) { shell -> String in
+            if let realPath = shell.requestRealPath(at: "."), realPath.hasPrefix("/") {
+                return realPath
+            }
             var output = ""
             let lock = NSLock()
             shell.beginExecute(

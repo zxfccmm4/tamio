@@ -69,9 +69,7 @@ public actor MachineGeoLocator {
             let needsCoords = m.geoLocation == nil
             return (m.remoteAddress, needsRegion || needsCoords)
         }
-        guard snapshot.needsLookup, !snapshot.address.isEmpty else { return }
-
-        guard let geo = await lookupGeo(for: snapshot.address) else { return }
+        guard snapshot.needsLookup, !snapshot.address.isEmpty, let geo = await lookupGeo(for: snapshot.address) else { return }
         await MainActor.run {
             guard var current = store.machineGroup.machines.first(where: { $0.id == machineID }) else { return }
             let before = current
@@ -103,7 +101,7 @@ public actor MachineGeoLocator {
         let resolved: [(RDMachine.ID, GeoLocation)] = await withTaskGroup(of: (RDMachine.ID, GeoLocation?).self) { group in
             for item in pending.prefix(12) {
                 group.addTask { [self] in
-                    let geo = await self.lookupGeo(for: item.address)
+                    let geo = await lookupGeo(for: item.address)
                     return (item.id, geo)
                 }
             }
@@ -170,10 +168,10 @@ public actor MachineGeoLocator {
             let b0 = (addr >> 24) & 0xFF
             let b1 = (addr >> 16) & 0xFF
             if b0 == 0 || b0 == 10 || b0 == 127 { return false }
-            if b0 == 100 && (b1 >= 64 && b1 <= 127) { return false } // CGNAT / Tailscale
-            if b0 == 169 && b1 == 254 { return false } // Link-local
-            if b0 == 172 && (b1 >= 16 && b1 <= 31) { return false } // RFC1918
-            if b0 == 192 && b1 == 168 { return false } // RFC1918
+            if b0 == 100, b1 >= 64, b1 <= 127 { return false } // CGNAT / Tailscale
+            if b0 == 169, b1 == 254 { return false } // Link-local
+            if b0 == 172, b1 >= 16, b1 <= 31 { return false } // RFC1918
+            if b0 == 192, b1 == 168 { return false } // RFC1918
             if b0 >= 224 { return false } // Multicast / reserved
             return true
         }
@@ -183,11 +181,11 @@ public actor MachineGeoLocator {
             let bytes = withUnsafeBytes(of: v6) { Array($0) }
             guard bytes.count == 16 else { return false }
             // :: / ::1
-            if bytes.prefix(15).allSatisfy({ $0 == 0 }) && (bytes[15] == 0 || bytes[15] == 1) { return false }
+            if bytes.prefix(15).allSatisfy({ $0 == 0 }), bytes[15] == 0 || bytes[15] == 1 { return false }
             // fc00::/7 (ULA)
             if (bytes[0] & 0xFE) == 0xFC { return false }
             // fe80::/10 (link-local)
-            if bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80 { return false }
+            if bytes[0] == 0xFE, (bytes[1] & 0xC0) == 0x80 { return false }
             // ff00::/8 (multicast)
             if bytes[0] == 0xFF { return false }
             return true

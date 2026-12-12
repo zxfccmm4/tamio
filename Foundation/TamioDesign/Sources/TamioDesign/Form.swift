@@ -56,18 +56,16 @@ public struct RXFormRow<Control: View>: View {
         self.control = control()
     }
 
-
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ title: S, description: LocalizedStringKey? = nil, alignTop: Bool = false, @ViewBuilder control: () -> Control) {
+    public init(_ title: some StringProtocol, description: LocalizedStringKey? = nil, alignTop: Bool = false, @ViewBuilder control: () -> Control) {
         self.title = Text(verbatim: String(title))
         self.description = description.map { HelpText($0) }
         self.alignTop = alignTop
         self.control = control()
     }
 
-
     init(titleText: Text, description: HelpText?, alignTop: Bool = false, @ViewBuilder control: () -> Control) {
-        self.title = titleText
+        title = titleText
         self.description = description
         self.alignTop = alignTop
         self.control = control()
@@ -195,9 +193,8 @@ public struct SwitchRow: View {
         _isOn = isOn
     }
 
-
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ title: S, description: LocalizedStringKey? = nil, isOn: Binding<Bool>) {
+    public init(_ title: some StringProtocol, description: LocalizedStringKey? = nil, isOn: Binding<Bool>) {
         self.title = Text(verbatim: String(title))
         self.description = description.map { HelpText($0) }
         _isOn = isOn
@@ -209,9 +206,9 @@ public struct SwitchRow: View {
                 .labelsHidden()
                 .rxSwitchToggle()
                 .tint(.rxAccent)
-                #if os(macOS) || targetEnvironment(macCatalyst)
+            #if os(macOS) || targetEnvironment(macCatalyst)
                 .controlSize(.small)
-                #endif
+            #endif
         }
     }
 }
@@ -291,7 +288,7 @@ public struct RXSlider: View {
             .tint(.rxAccent)
             .frame(width: 180)
             #if os(macOS) || targetEnvironment(macCatalyst)
-            .controlSize(.small)
+                .controlSize(.small)
             #endif
             TextField("Value", text: $text)
                 .labelsHidden()
@@ -338,7 +335,7 @@ public struct NumberFieldRow: View {
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ title: S, description: LocalizedStringKey? = nil, value: Binding<Int>, in range: ClosedRange<Int>, unit: LocalizedStringKey? = nil) {
+    public init(_ title: some StringProtocol, description: LocalizedStringKey? = nil, value: Binding<Int>, in range: ClosedRange<Int>, unit: LocalizedStringKey? = nil) {
         self.title = Text(verbatim: String(title))
         self.description = description.map { HelpText($0) }
         _value = value
@@ -398,7 +395,7 @@ public struct SectionTitle<Trailing: View>: View {
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ title: S, count: Int? = nil, @ViewBuilder trailing: () -> Trailing) {
+    public init(_ title: some StringProtocol, count: Int? = nil, @ViewBuilder trailing: () -> Trailing) {
         self.title = Text(verbatim: String(title))
         self.count = count
         self.trailing = trailing()
@@ -425,7 +422,7 @@ public extension SectionTitle where Trailing == EmptyView {
     }
 
     @_disfavoredOverload
-    init<S: StringProtocol>(_ title: S, count: Int? = nil) {
+    init(_ title: some StringProtocol, count: Int? = nil) {
         self.init(title, count: count) { EmptyView() }
     }
 }

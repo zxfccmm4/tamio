@@ -54,10 +54,10 @@ public struct ServerInspector: View {
                 .init(.containers, "Containers"),
                 .init(.activity, "Activity"),
             ], caps: false)
-            .fixedSize()
-            .padding(.horizontal, RX.Space.s4)
-            .padding(.top, RX.Space.s2)
-            .padding(.bottom, RX.Space.s3)
+                .fixedSize()
+                .padding(.horizontal, RX.Space.s4)
+                .padding(.top, RX.Space.s2)
+                .padding(.bottom, RX.Space.s3)
             if tab == .activity {
                 ServerActivity(machine: machine)
             } else if let session = live.session(for: machine) {
@@ -201,7 +201,7 @@ private struct InspectorOverview: View {
                     }
                 }
 
-                if showNotes && showRenewal {
+                if showNotes, showRenewal {
                     Hairline()
                 }
 
@@ -571,9 +571,9 @@ private struct ProcessList: View {
 
     var sorted: [Row] {
         switch sort {
-        case .cpu: return rows.sorted { $0.cpu > $1.cpu }
-        case .memory: return rows.sorted { $0.rssKB > $1.rssKB }
-        case .name: return rows.sorted { $0.command.localizedStandardCompare($1.command) == .orderedAscending }
+        case .cpu: rows.sorted { $0.cpu > $1.cpu }
+        case .memory: rows.sorted { $0.rssKB > $1.rssKB }
+        case .name: rows.sorted { $0.command.localizedStandardCompare($1.command) == .orderedAscending }
         }
     }
 
@@ -903,7 +903,7 @@ public struct AgentActivityRow: View {
                     .fixedSize()
             }
             Text(verbatim: [entry.client, entry.device, showsHosts ? entry.hostNames.joined(separator: ", ") : nil, entry.outcome]
-                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                .compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.rxHelp)
                 .foregroundStyle(entry.outcome.hasPrefix("declined") ? Color.rxWarning : Color.rxInkSecondary)
                 .fixedSize(horizontal: false, vertical: true)

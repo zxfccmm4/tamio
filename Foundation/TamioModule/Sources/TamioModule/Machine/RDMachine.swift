@@ -45,7 +45,7 @@ public struct RDMachine: Codable, Identifiable, Equatable, Sendable {
     public var comment: String
     public var associatedIdentity: String?
 
-    // reserved for future use
+    /// reserved for future use
     public var attachment: [String: String]
 
     /// Where Files opens on this server; empty for the user's home folder.
@@ -412,23 +412,21 @@ public struct RDMachine: Codable, Identifiable, Equatable, Sendable {
     /// Returns both localized badge text and urgency in a single date calculation.
     public func renewalBadge(from reference: Date = Date()) -> (text: String, urgency: RenewalUrgency)? {
         guard let days = daysUntilRenewal(from: reference) else { return nil }
-        let urgency: RenewalUrgency
-        if days < 0 {
-            urgency = .expired
+        let urgency: RenewalUrgency = if days < 0 {
+            .expired
         } else if days <= max(3, renewalRemindDays) {
-            urgency = .urgent
+            .urgent
         } else if days <= 30 {
-            urgency = .soon
+            .soon
         } else {
-            urgency = .normal
+            .normal
         }
-        let text: String
-        if days < 0 {
-            text = String(localized: "Expired \(abs(days))d")
+        let text = if days < 0 {
+            String(localized: "Expired \(abs(days))d")
         } else if days == 0 {
-            text = String(localized: "Due today")
+            String(localized: "Due today")
         } else {
-            text = String(localized: "Renews in \(days)d")
+            String(localized: "Renews in \(days)d")
         }
         return (text, urgency)
     }

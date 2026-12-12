@@ -31,7 +31,7 @@ public struct AssistantPreviousVersionsSheetView: View {
     public var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     Text(
                         String(
                             localized: "Switching to a previous version resets the prompt cache for subsequent turns in this conversation.",
@@ -57,15 +57,15 @@ public struct AssistantPreviousVersionsSheetView: View {
             }
             .navigationTitle(String(localized: "Previous Versions", bundle: .module))
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+                .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Done", bundle: .module)) {
-                        dismiss()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(String(localized: "Done", bundle: .module)) {
+                            dismiss()
+                        }
                     }
                 }
-            }
         }
         #if os(macOS)
         .frame(minWidth: 520, minHeight: 420)
@@ -81,6 +81,7 @@ private struct VersionCardView: View {
 
     @State private var showThoughts = false
     @State private var copied = false
+    @State private var copyResetTask: Task<Void, Never>?
 
     private static let timestampFormatter: DateFormatter = {
         let df = DateFormatter()
@@ -89,11 +90,8 @@ private struct VersionCardView: View {
         return df
     }()
 
-    private var trimmedThoughts: String {
-        version.reasoning.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
     var body: some View {
+        let trimmedThoughts = version.reasoning.trimmingCharacters(in: .whitespacesAndNewlines)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text(Self.timestampFormatter.string(from: version.createdAt))
@@ -144,9 +142,11 @@ private struct VersionCardView: View {
             HStack {
                 Button {
                     AssistantPasteboard.copy(version.text)
+                    copyResetTask?.cancel()
                     withAnimation(.snappy(duration: 0.18)) { copied = true }
-                    Task { @MainActor in
+                    copyResetTask = Task { @MainActor in
                         try? await Task.sleep(for: .seconds(1.5))
+                        guard !Task.isCancelled else { return }
                         withAnimation(.snappy(duration: 0.18)) { copied = false }
                     }
                 } label: {
@@ -177,5 +177,9 @@ private struct VersionCardView: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6)
         )
+        .onDisappear {
+            copyResetTask?.cancel()
+            copyResetTask = nil
+        }
     }
 }

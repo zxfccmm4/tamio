@@ -7,8 +7,8 @@
 
 import Foundation
 import LocalAuthentication
-import TamioModule
 import SwiftUI
+import TamioModule
 import UIKit
 
 let preferredPopOverSize = CGSize(width: 700, height: 555)
@@ -51,7 +51,7 @@ enum TamioUtil {
     /// window cannot take a modal right now — a sheet is still animating
     /// out — the present waits in PresentationQueue and `completion` hears
     /// whether it went up.
-    @MainActor static func presentModalSheet<Content: View>(rootView: Content, completion: ((Bool) -> Void)? = nil) {
+    @MainActor static func presentModalSheet(rootView: some View, completion: ((Bool) -> Void)? = nil) {
         let controller = UIHostingController(rootView: rootView)
         controller.isModalInPresentation = true
         controller.modalTransitionStyle = .coverVertical
@@ -63,8 +63,8 @@ enum TamioUtil {
     /// Presents a SwiftUI view with a direct UIKit dismiss closure so forms
     /// with active keyboards close immediately without fighting SwiftUI's
     /// Environment.dismiss bridge across a UIHostingController + NavigationStack.
-    @MainActor static func presentModalSheet<Content: View>(
-        @ViewBuilder content: @escaping (_ dismissModal: @escaping () -> Void) -> Content,
+    @MainActor static func presentModalSheet(
+        @ViewBuilder content: @escaping (_ dismissModal: @escaping () -> Void) -> some View,
         completion: ((Bool) -> Void)? = nil
     ) {
         let controller = UIHostingController<AnyView>(rootView: AnyView(EmptyView()))

@@ -13,11 +13,13 @@
 //    floating cache hint, and in-place spring-morphed `ToolApprovalCardView`
 //
 
+import CoreTransferable
 import SwiftUI
 import TamioAssistant
 import TamioAssistantUI
 import TamioModule
 import UIKit
+import UniformTypeIdentifiers
 
 struct AssistantView: View {
     @EnvironmentObject private var store: TamioStore
@@ -70,14 +72,14 @@ struct AssistantView: View {
     }
 
     private var activeCustomProvider: AIProviderConfig? {
-        if case .custom(let id) = effectiveSelection {
+        if case let .custom(id) = effectiveSelection {
             return assistant.resolvedProviderConfig(for: activeConversation.id, providerId: id)
         }
         return nil
     }
 
     private var hasContent: Bool {
-        activeSession.messages.contains(where: \.hasVisibleContent)
+        activeSession.hasVisibleMessages
             || activeSession.approvalGate.hasPendingRequest
             || activeSession.isStreaming
             || activeSession.isLoadingMessages
@@ -189,29 +191,45 @@ struct AssistantView: View {
                             Label("Duplicate", systemImage: "plus.square.on.square")
                         }
 
-                        ShareLink(item: assistant.exportMarkdown(for: activeConversation.id)) {
+                        ShareLink(
+                            item: ConversationMarkdownTransferable(
+                                assistant: assistant,
+                                conversationID: activeConversation.id,
+                                title: activeConversation.title
+                            ),
+                            preview: SharePreview(activeConversation.title)
+                        ) {
                             Label("Export Markdown", systemImage: "square.and.arrow.up")
                         }
 
                         Button {
-                            AssistantPasteboard.copy(assistant.exportMarkdown(for: activeConversation.id))
-                            flashToast(String(localized: "Copied as Markdown"))
+                            let targetID = activeConversation.id
+                            Task { @MainActor in
+                                let md = await assistant.exportMarkdownAsync(for: targetID)
+                                AssistantPasteboard.copy(md)
+                                flashToast(String(localized: "Copied as Markdown"))
+                            }
                         } label: {
                             Label("Copy as Markdown", systemImage: "doc.on.doc")
                         }
 
                         Button {
                             let msgs = assistant.session(for: activeConversation.id).messages
-                            if let png = AssistantConversationCapture.renderPNGData(
-                                title: activeConversation.title,
-                                subtitle: assistant.activeModelLabel(for: activeConversation.id),
-                                messages: msgs,
-                                theme: TamioAssistantTheme.theme,
-                                colorScheme: colorScheme
-                            ) {
-                                AssistantPasteboard.copyImage(png)
-                                AssistantHaptics.play(.impact, strength: assistant.hapticStrength)
-                                flashToast(String(localized: "Copied as Image"))
+                            let title = activeConversation.title
+                            let subtitle = assistant.activeModelLabel(for: activeConversation.id)
+                            let currentScheme = colorScheme
+                            Task { @MainActor in
+                                if let png = await AssistantConversationCapture.renderPNGDataAsync(
+                                    title: title,
+                                    subtitle: subtitle,
+                                    messages: msgs,
+                                    theme: TamioAssistantTheme.theme,
+                                    colorScheme: currentScheme
+                                ) {
+                                    AssistantPasteboard.copyImage(png)
+                                    AssistantHaptics.play(.impact, strength: assistant.hapticStrength)
+                                    flashToast(String(localized: "Copied as Image"))
+                                }
                             }
                         } label: {
                             Label("Copy as Image", systemImage: "photo")
@@ -747,11 +765,11 @@ struct AssistantView: View {
     private func scopeLabel(scopedCount: Int, totalCount: Int) -> String {
         switch assistant.targetScope {
         case .all:
-            return String(localized: "All Servers (\(totalCount))")
-        case .group(let group):
-            return "\(group) (\(scopedCount))"
+            String(localized: "All Servers (\(totalCount))")
+        case let .group(group):
+            "\(group) (\(scopedCount))"
         case .hosts:
-            return String(localized: "\(scopedCount) Selected")
+            String(localized: "\(scopedCount) Selected")
         }
     }
 
@@ -1235,10 +1253,38 @@ private struct TargetScopePickerSheet: View {
                 }
             }
             .onAppear {
-                if case .hosts(let ids) = scope {
+                if case let .hosts(ids) = scope {
                     selectedIDs = ids
                 }
             }
         }
+    }
+}
+
+private struct ConversationMarkdownTransferable: Transferable, Sendable {
+    let conversationID: UUID
+    let suggestedFilename: String
+    private let exportHandler: @Sendable () async -> String
+
+    @MainActor
+    init(assistant: ServerAssistant, conversationID: UUID, title: String) {
+        self.conversationID = conversationID
+        let sanitized = title
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        suggestedFilename = (sanitized.isEmpty ? "Conversation" : sanitized) + ".md"
+        exportHandler = { [weak assistant] in
+            guard let assistant else { return "" }
+            return await assistant.exportMarkdownAsync(for: conversationID)
+        }
+    }
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .utf8PlainText) { item in
+            let markdown = await item.exportHandler()
+            return Data(markdown.utf8)
+        }
+        .suggestedFileName { $0.suggestedFilename }
     }
 }

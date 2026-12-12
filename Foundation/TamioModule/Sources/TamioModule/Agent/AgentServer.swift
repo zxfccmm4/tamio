@@ -156,7 +156,7 @@ public final class AgentServer {
         case "tools/call":
             let name = params["name"]?.string ?? ""
             let arguments = params["arguments"] ?? [:]
-            result = .success(await callTool(name, arguments: arguments, client: session.clientName))
+            result = await .success(callTool(name, arguments: arguments, client: session.clientName))
         case "resources/list":
             result = .success(["resources": [
                 ["uri": "tamio://hosts", "name": "Servers", "description": "Every server Tamio can reach, without secrets", "mimeType": "application/json"],
@@ -327,7 +327,7 @@ public final class AgentServer {
             result = visibleMachines
         }
         for reference in (spec["hosts"]?.strings ?? []) + (spec["host"]?.strings ?? []) {
-            result.append(try machine(named: reference))
+            try result.append(machine(named: reference))
         }
         if let group = spec["group"]?.string, !group.isEmpty {
             result += visibleMachines.filter { $0.group.caseInsensitiveCompare(group) == .orderedSame }

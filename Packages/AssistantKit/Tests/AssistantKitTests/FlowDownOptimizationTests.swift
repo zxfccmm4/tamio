@@ -16,7 +16,7 @@ import SwiftUI
 import XCTest
 
 #if canImport(FoundationModels)
-import FoundationModels
+    import FoundationModels
 #endif
 
 // MARK: - Deterministic URLProtocol Stub for MCP & Streaming Tests
@@ -313,12 +313,12 @@ final class FlowDownOptimizationTests: XCTestCase {
         XCTAssertEqual((props?["mode"] as? [String: Any])?["enum"] as? [String], ["fast", "deep"])
 
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, iOS 26.0, *) {
-            let schemaData = try JSONSerialization.data(withJSONObject: rawMCPStyleSchema)
-            let wireSchema = LLMToolSchema(name: "search_docs", description: "Search docs", inputSchemaJSON: schemaData)
-            let genSchema = try AssistantFoundationModelsToolProxy.makeGenerationSchema(from: wireSchema)
-            XCTAssertNotNil(genSchema)
-        }
+            if #available(macOS 26.0, iOS 26.0, *) {
+                let schemaData = try JSONSerialization.data(withJSONObject: rawMCPStyleSchema)
+                let wireSchema = LLMToolSchema(name: "search_docs", description: "Search docs", inputSchemaJSON: schemaData)
+                let genSchema = try AssistantFoundationModelsToolProxy.makeGenerationSchema(from: wireSchema)
+                XCTAssertNotNil(genSchema)
+            }
         #endif
     }
 
@@ -365,7 +365,7 @@ final class FlowDownOptimizationTests: XCTestCase {
         XCTAssertEqual(reloaded.servers.first?.headers["X-Workspace"], "prod-eu")
 
         // 5b. Relative SSE endpoint resolution & multimodal tool result parsing
-        let baseSSE = URL(string: "https://mcp.example.test/v1/sse")!
+        let baseSSE = try XCTUnwrap(URL(string: "https://mcp.example.test/v1/sse"))
         XCTAssertEqual(
             AssistantMCPClient.resolveSSEEndpoint("/v1/messages?session=abc", relativeTo: baseSSE)?.absoluteString,
             "https://mcp.example.test/v1/messages?session=abc"
@@ -464,7 +464,7 @@ final class FlowDownOptimizationTests: XCTestCase {
         }
 
         XCTAssertEqual(methods, ["initialize", "notifications/initialized", "tools/list", "tools/list", "tools/call"])
-        XCTAssertEqual(sessionIDs.dropFirst().compactMap { $0 }, ["sess-999", "sess-999", "sess-999", "sess-999"])
+        XCTAssertEqual(sessionIDs.dropFirst().compactMap(\.self), ["sess-999", "sess-999", "sess-999", "sess-999"])
     }
 
     // MARK: - 6. Prompt Caching Stabilization, Reply Versions & Interrupted Tool Sanitization
@@ -480,7 +480,7 @@ final class FlowDownOptimizationTests: XCTestCase {
             messages: [userMsg],
             baseSystemPrompt: "Static system prompt",
             tools: [],
-            tokenBudget: 32_000
+            tokenBudget: 32000
         )
         if case let .user(wireText, _, _) = built.turns.first {
             XCTAssertTrue(wireText.contains("Current Time: 2026-12-12 02:45"))
@@ -657,6 +657,6 @@ final class FlowDownOptimizationTests: XCTestCase {
 
         XCTAssertEqual(pngWidth(smallPNG), Int(AssistantConversationCapture.LayoutPreset.small.rawValue))
         XCTAssertEqual(pngWidth(largePNG), Int(AssistantConversationCapture.LayoutPreset.large.rawValue))
-        XCTAssertGreaterThan(largePNG.count, 2_000)
+        XCTAssertGreaterThan(largePNG.count, 2000)
     }
 }

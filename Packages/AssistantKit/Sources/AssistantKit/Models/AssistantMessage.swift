@@ -204,23 +204,33 @@ public nonisolated struct AssistantReplyVersion: Identifiable, Codable, Equatabl
         guard maxCount > 0, maxEncodedBytes > 0 else { return [] }
         var kept = Array(
             versions
-                .filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                .filter { !$0.text.allSatisfy(\.isWhitespace) }
                 .prefix(maxCount)
         )
-        while kept.count > 1, encodedByteCount(of: kept) > maxEncodedBytes {
+        guard !kept.isEmpty else { return [] }
+        let encoder = JSONEncoder()
+        while kept.count > 1, encodedByteCount(of: kept, using: encoder) > maxEncodedBytes {
             kept.removeLast()
         }
-        if kept.count == 1, encodedByteCount(of: kept) > maxEncodedBytes {
-            kept[0] = trimmedToFit(kept[0], limit: maxEncodedBytes)
+        if kept.count == 1, encodedByteCount(of: kept, using: encoder) > maxEncodedBytes {
+            kept[0] = trimmedToFit(kept[0], limit: maxEncodedBytes, using: encoder)
         }
         return kept
     }
 
     public static func encodedByteCount(of versions: [AssistantReplyVersion]) -> Int {
-        (try? JSONEncoder().encode(versions).count) ?? Int.max
+        encodedByteCount(of: versions, using: JSONEncoder())
     }
 
-    private static func trimmedToFit(_ version: AssistantReplyVersion, limit: Int) -> AssistantReplyVersion {
+    private static func encodedByteCount(of versions: [AssistantReplyVersion], using encoder: JSONEncoder) -> Int {
+        (try? encoder.encode(versions).count) ?? Int.max
+    }
+
+    private static func trimmedToFit(
+        _ version: AssistantReplyVersion,
+        limit: Int,
+        using encoder: JSONEncoder
+    ) -> AssistantReplyVersion {
         func make(text: String) -> AssistantReplyVersion {
             AssistantReplyVersion(
                 id: version.id,
@@ -234,17 +244,22 @@ public nonisolated struct AssistantReplyVersion: Identifiable, Codable, Equatabl
             )
         }
         let noReasoning = make(text: version.text)
-        if encodedByteCount(of: [noReasoning]) <= limit {
+        if encodedByteCount(of: [noReasoning], using: encoder) <= limit {
             return noReasoning
         }
-        let chars = Array(version.text)
+        // Binary search directly on UTF-8 offsets (aligning to valid Character boundaries)
+        // instead of materializing a multi-MB `[Character]` array.
+        let source = version.text
+        let utf8 = source.utf8
         var low = 0
-        var high = chars.count
+        var high = utf8.count
         var best = ""
         while low <= high {
             let mid = (low + high) / 2
-            let candidate = String(chars[..<mid])
-            if encodedByteCount(of: [make(text: candidate)]) <= limit {
+            let rawIdx = utf8.index(utf8.startIndex, offsetBy: mid)
+            let aligned = source.index(rawIdx, offsetBy: 0, limitedBy: source.endIndex) ?? rawIdx
+            let candidate = String(source[..<aligned])
+            if encodedByteCount(of: [make(text: candidate)], using: encoder) <= limit {
                 best = candidate
                 low = mid + 1
             } else {
@@ -382,11 +397,11 @@ public nonisolated struct AssistantChatMessage: Identifiable, Codable, Equatable
     public var hasVisibleContent: Bool {
         switch role {
         case .user:
-            !trimmedText.isEmpty || !attachments.isEmpty
+            !text.allSatisfy(\.isWhitespace) || !attachments.isEmpty
         case .notice, .error:
-            !trimmedText.isEmpty
+            !text.allSatisfy(\.isWhitespace)
         case .assistant:
-            (!trimmedText.isEmpty && !isPlaceholderText) || !trimmedReasoning.isEmpty || !attachments.isEmpty
+            (!isPlaceholderText && !text.allSatisfy(\.isWhitespace)) || !reasoning.allSatisfy(\.isWhitespace) || !attachments.isEmpty
         case .toolCall:
             toolExecution != nil
         }

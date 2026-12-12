@@ -158,7 +158,7 @@ public enum SecretRedactor {
         if trimmed.isEmpty { return true }
         if trimmed.contains("[REDACTED") { return true }
         if trimmed.hasPrefix("$") || (trimmed.hasPrefix("<") && trimmed.hasSuffix(">")) { return true }
-        if trimmed.hasPrefix("{{") && trimmed.hasSuffix("}}") { return true }
+        if trimmed.hasPrefix("{{"), trimmed.hasSuffix("}}") { return true }
         if trimmed.allSatisfy({ $0 == "*" || $0 == "•" || $0 == "x" || $0 == "X" }) { return true }
         let lower = trimmed.lowercased()
         if ["true", "false", "null", "nil", "none", "empty", "yes", "no", "undefined", "changeme", "placeholder"].contains(lower) {

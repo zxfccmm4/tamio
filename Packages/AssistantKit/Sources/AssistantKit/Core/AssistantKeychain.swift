@@ -9,7 +9,7 @@
 import Foundation
 import Security
 
-public nonisolated struct AssistantKeychainError: Error, CustomStringConvertible, Sendable {
+public nonisolated struct AssistantKeychainError: Error, LocalizedError, CustomStringConvertible, Sendable {
     public let status: OSStatus
 
     public init(status: OSStatus) {
@@ -22,24 +22,28 @@ public nonisolated struct AssistantKeychainError: Error, CustomStringConvertible
         }
         return "Keychain error \(status)"
     }
+
+    public var errorDescription: String? {
+        description
+    }
 }
 
 /// Service-scoped generic-password keychain access.
-public nonisolated final class AssistantKeychain: Sendable {
+public final nonisolated class AssistantKeychain: Sendable {
     public let service: String
     private let labelValue: String?
     private let commentValue: String?
 
     public init(service: String) {
         self.service = service
-        self.labelValue = nil
-        self.commentValue = nil
+        labelValue = nil
+        commentValue = nil
     }
 
     private init(service: String, label: String?, comment: String?) {
         self.service = service
-        self.labelValue = label
-        self.commentValue = comment
+        labelValue = label
+        commentValue = comment
     }
 
     public func label(_ label: String) -> AssistantKeychain {

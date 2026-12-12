@@ -1,6 +1,6 @@
 import Combine
-import TamioDesign
 import SwiftUI
+import TamioDesign
 
 /// Which category Settings shows, and the ones it showed before. The app can
 /// hold one to open Settings at a category. Used on the main thread only.
@@ -392,16 +392,16 @@ struct ConfigErrorBar: View {
             .padding(.horizontal, RX.Space.s4)
             .padding(.vertical, RX.Space.s3)
             #if os(iOS) && !targetEnvironment(macCatalyst)
-            .background(
-                Color.orange.opacity(0.12),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+                .background(
+                    Color.orange.opacity(0.12),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
             #else
-            .background(Color.clear.rxCard(padding: 0))
-            .padding(.horizontal, RX.Space.s6)
-            .padding(.bottom, RX.Space.s4)
+                .background(Color.clear.rxCard(padding: 0))
+                .padding(.horizontal, RX.Space.s6)
+                .padding(.bottom, RX.Space.s4)
             #endif
         }
     }
@@ -481,6 +481,7 @@ struct ConfigErrorBar: View {
                     }
                 }
             }
+
             private weak var navigation: ConfigNavigation?
             private var following: AnyCancellable?
 

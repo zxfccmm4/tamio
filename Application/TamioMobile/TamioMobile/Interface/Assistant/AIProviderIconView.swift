@@ -34,7 +34,7 @@ extension AIProviderBadgeView {
     }
 
     init(source: AIProviderIconSource, size: Size = .regular, isDimmed: Bool = false) {
-        let _ = isDimmed
+        _ = isDimmed
         self.init(source: source, size: size.points)
     }
 }
@@ -53,8 +53,8 @@ extension AIProviderInlineIcon {
     }
 }
 
+@MainActor
 extension AIProviderMenuLabel {
-    @MainActor
     init(title: String, provider: AIProviderConfig, isSelected: Bool) {
         self.init(
             title: isSelected ? "✓ \(title)" : title,

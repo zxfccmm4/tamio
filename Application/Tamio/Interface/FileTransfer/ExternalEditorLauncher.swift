@@ -154,13 +154,12 @@ enum ExternalEditorLauncher {
             return String(localized: "\(machine.name) uses a Tamio jump host or ProxyCommand that \(editor.title)'s ssh cannot read. Add a matching Host alias in ~/.ssh/config first.")
         }
 
-        let target: String
-        if let alias {
-            target = alias
+        let target: String = if let alias {
+            alias
         } else if port != 22 {
-            target = "\(user)@\(machine.remoteAddress):\(port)"
+            "\(user)@\(machine.remoteAddress):\(port)"
         } else {
-            target = "\(user)@\(machine.remoteAddress)"
+            "\(user)@\(machine.remoteAddress)"
         }
 
         let cleanPath = remotePath.hasPrefix("/") ? remotePath : "/" + remotePath

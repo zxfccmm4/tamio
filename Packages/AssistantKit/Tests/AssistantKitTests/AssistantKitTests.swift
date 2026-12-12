@@ -5,11 +5,11 @@ import Foundation
 import ImageIO
 import Observation
 import UniformTypeIdentifiers
-#if os(macOS)
-import AppKit
-import SwiftUI
-#endif
 import XCTest
+#if os(macOS)
+    import AppKit
+    import SwiftUI
+#endif
 
 @MainActor
 final class AssistantKitTests: XCTestCase {
@@ -140,7 +140,7 @@ final class AssistantKitTests: XCTestCase {
             messages: [u1, a1, u2],
             baseSystemPrompt: "Base instructions",
             tools: [],
-            tokenBudget: 8_000,
+            tokenBudget: 8000,
             compactedSummary: "Earlier summary facts.",
             compactedUpToMessageID: a1.id
         )
@@ -331,72 +331,72 @@ final class AssistantKitTests: XCTestCase {
     }
 
     #if os(macOS)
-    func testBoundedScrollViewClampsLongMultiLineCommandsAndFitsShortOnes() {
-        let shortCommand = "$ uptime"
-        let longCommand = "$ cat > ~/probe.sh <<'EOF'\n" + (1 ... 120).map { "echo line \($0)" }.joined(separator: "\n") + "\nEOF"
+        func testBoundedScrollViewClampsLongMultiLineCommandsAndFitsShortOnes() {
+            let shortCommand = "$ uptime"
+            let longCommand = "$ cat > ~/probe.sh <<'EOF'\n" + (1 ... 120).map { "echo line \($0)" }.joined(separator: "\n") + "\nEOF"
 
-        func measuredHeight(for text: String, maxHeight: CGFloat, width: CGFloat = 520) -> CGFloat {
-            let view = AssistantBoundedScrollView(maxHeight: maxHeight) {
-                Text(text)
-                    .font(.system(size: 11, design: .monospaced))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            func measuredHeight(for text: String, maxHeight: CGFloat, width: CGFloat = 520) -> CGFloat {
+                let view = AssistantBoundedScrollView(maxHeight: maxHeight) {
+                    Text(text)
+                        .font(.system(size: 11, design: .monospaced))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(width: width)
+                let host = NSHostingView(rootView: view)
+                host.frame = NSRect(x: 0, y: 0, width: width, height: 1200)
+                host.layoutSubtreeIfNeeded()
+                return host.fittingSize.height
             }
-            .frame(width: width)
-            let host = NSHostingView(rootView: view)
-            host.frame = NSRect(x: 0, y: 0, width: width, height: 1200)
-            host.layoutSubtreeIfNeeded()
-            return host.fittingSize.height
+
+            let shortHeight = measuredHeight(for: shortCommand, maxHeight: 68)
+            let longHeight = measuredHeight(for: longCommand, maxHeight: 68)
+
+            XCTAssertGreaterThan(shortHeight, 8)
+            XCTAssertLessThan(shortHeight, 36, "Short command should fit tightly without expanding to maxHeight")
+            XCTAssertLessThanOrEqual(longHeight, 68.5, "Long multi-line command must stay clamped within maxHeight")
         }
 
-        let shortHeight = measuredHeight(for: shortCommand, maxHeight: 68)
-        let longHeight = measuredHeight(for: longCommand, maxHeight: 68)
+        func testToolApprovalCardStaysBoundedForLongMultiLineCommands() {
+            let shortReq = AssistantApprovalRequest(
+                conversationID: UUID(),
+                client: "Tamio AI",
+                toolName: "run_command",
+                title: "Run on 1 server",
+                source: "Tamio Built-in",
+                reason: "Restart nginx",
+                detail: "systemctl restart nginx",
+                targets: ["192.168.86.182"],
+                risk: AssistantRiskAssessment(level: .modify, reasons: [])
+            )
+            let longScript = "cat > ~/dog_probe.sh <<'PROBE_EOF'\n"
+                + (1 ... 120).map { "echo \"probe step \($0)\"" }.joined(separator: "\n")
+                + "\nPROBE_EOF"
+            let longReq = AssistantApprovalRequest(
+                conversationID: UUID(),
+                client: "Tamio AI",
+                toolName: "run_command",
+                title: "Run on 1 server",
+                source: "Tamio Built-in",
+                reason: "Create hardware probe script to detect chassis controller interfaces",
+                detail: longScript,
+                targets: ["192.168.86.182"],
+                risk: AssistantRiskAssessment(level: .destructive, reasons: ["Writes directly to system configuration or device"])
+            )
 
-        XCTAssertGreaterThan(shortHeight, 8)
-        XCTAssertLessThan(shortHeight, 36, "Short command should fit tightly without expanding to maxHeight")
-        XCTAssertLessThanOrEqual(longHeight, 68.5, "Long multi-line command must stay clamped within maxHeight")
-    }
+            func measuredCardHeight(for req: AssistantApprovalRequest, width: CGFloat = 560) -> CGFloat {
+                let host = NSHostingView(rootView: ToolApprovalCardView(request: req, compact: false) { _ in }.frame(width: width))
+                host.frame = NSRect(x: 0, y: 0, width: width, height: 1200)
+                host.layoutSubtreeIfNeeded()
+                return host.fittingSize.height
+            }
 
-    func testToolApprovalCardStaysBoundedForLongMultiLineCommands() {
-        let shortReq = AssistantApprovalRequest(
-            conversationID: UUID(),
-            client: "Tamio AI",
-            toolName: "run_command",
-            title: "Run on 1 server",
-            source: "Tamio Built-in",
-            reason: "Restart nginx",
-            detail: "systemctl restart nginx",
-            targets: ["192.168.86.182"],
-            risk: AssistantRiskAssessment(level: .modify, reasons: [])
-        )
-        let longScript = "cat > ~/dog_probe.sh <<'PROBE_EOF'\n"
-            + (1 ... 120).map { "echo \"probe step \($0)\"" }.joined(separator: "\n")
-            + "\nPROBE_EOF"
-        let longReq = AssistantApprovalRequest(
-            conversationID: UUID(),
-            client: "Tamio AI",
-            toolName: "run_command",
-            title: "Run on 1 server",
-            source: "Tamio Built-in",
-            reason: "Create hardware probe script to detect chassis controller interfaces",
-            detail: longScript,
-            targets: ["192.168.86.182"],
-            risk: AssistantRiskAssessment(level: .destructive, reasons: ["Writes directly to system configuration or device"])
-        )
+            let shortCardHeight = measuredCardHeight(for: shortReq)
+            let longCardHeight = measuredCardHeight(for: longReq)
 
-        func measuredCardHeight(for req: AssistantApprovalRequest, width: CGFloat = 560) -> CGFloat {
-            let host = NSHostingView(rootView: ToolApprovalCardView(request: req, compact: false) { _ in }.frame(width: width))
-            host.frame = NSRect(x: 0, y: 0, width: width, height: 1200)
-            host.layoutSubtreeIfNeeded()
-            return host.fittingSize.height
+            XCTAssertLessThan(shortCardHeight, 260, "Short approval card should not inflate to full scrollable maxHeight")
+            XCTAssertLessThanOrEqual(longCardHeight, 440, "Long multi-line approval card must fit comfortably inside a 500pt window")
         }
-
-        let shortCardHeight = measuredCardHeight(for: shortReq)
-        let longCardHeight = measuredCardHeight(for: longReq)
-
-        XCTAssertLessThan(shortCardHeight, 260, "Short approval card should not inflate to full scrollable maxHeight")
-        XCTAssertLessThanOrEqual(longCardHeight, 440, "Long multi-line approval card must fit comfortably inside a 500pt window")
-    }
     #endif
 
     func testPrivateCloudComputeEntitlementParsingAndMacProfilePath() throws {
@@ -423,20 +423,20 @@ final class AssistantKitTests: XCTestCase {
         XCTAssertFalse(PrivateCloudComputeEntitlement.profileDataGrantsEntitlement(missingProfile))
 
         #if os(macOS)
-        let tempDir = try makeTempDir()
-        defer { try? FileManager.default.removeItem(at: tempDir) }
-        let appURL = tempDir.appendingPathComponent("Mock.app", isDirectory: true)
-        let contentsURL = appURL.appendingPathComponent("Contents", isDirectory: true)
-        try FileManager.default.createDirectory(at: contentsURL, withIntermediateDirectories: true)
-        let infoPlist = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.mock</string></dict></plist>
-        """
-        try infoPlist.write(to: contentsURL.appendingPathComponent("Info.plist"), atomically: true, encoding: .utf8)
-        try grantedProfile.write(to: contentsURL.appendingPathComponent("embedded.provisionprofile"))
+            let tempDir = try makeTempDir()
+            defer { try? FileManager.default.removeItem(at: tempDir) }
+            let appURL = tempDir.appendingPathComponent("Mock.app", isDirectory: true)
+            let contentsURL = appURL.appendingPathComponent("Contents", isDirectory: true)
+            try FileManager.default.createDirectory(at: contentsURL, withIntermediateDirectories: true)
+            let infoPlist = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.mock</string></dict></plist>
+            """
+            try infoPlist.write(to: contentsURL.appendingPathComponent("Info.plist"), atomically: true, encoding: .utf8)
+            try grantedProfile.write(to: contentsURL.appendingPathComponent("embedded.provisionprofile"))
 
-        let mockBundle = try XCTUnwrap(Bundle(url: appURL))
-        XCTAssertTrue(PrivateCloudComputeEntitlement.profileGrantsEntitlement(in: mockBundle))
+            let mockBundle = try XCTUnwrap(Bundle(url: appURL))
+            XCTAssertTrue(PrivateCloudComputeEntitlement.profileGrantsEntitlement(in: mockBundle))
         #endif
     }
 
@@ -494,381 +494,381 @@ final class AssistantKitTests: XCTestCase {
     }
 
     #if os(macOS)
-    private func makeMacComposerHarness(
-        initialText: String = "",
-        maxLines: Int = 5,
-        sendBehavior: AssistantComposerSendBehavior = .returnToSend,
-        pasteLargeTextAsAttachment: Bool = true,
-        largeTextPasteThreshold: Int = 1_000,
-        onPasteImageData: @escaping (Data) -> Void = { _ in },
-        onPasteFileURLs: @escaping ([URL]) -> Void = { _ in },
-        onPasteLargeText: @escaping (String) -> Void = { _ in },
-        onSubmit: @escaping () -> Void = {}
-    ) -> (
-        window: NSWindow,
-        scrollView: MacComposerScrollView,
-        textView: MacComposerNSTextView,
-        controller: MacComposerEditorController,
-        coordinator: MacComposerTextView.Coordinator,
-        getBoundText: () -> String,
-        setBoundText: (String) -> Void
-    ) {
-        _ = NSApplication.shared
-        var boundText = initialText
-        let controller = MacComposerEditorController()
-        let binding = Binding<String>(
-            get: { boundText },
-            set: { boundText = $0 }
-        )
-        let view = MacComposerTextView(
-            text: binding,
-            placeholder: "Ask anything…",
-            compact: false,
-            maxLines: maxLines,
-            accentColor: .blue,
-            conversationID: UUID(),
-            requestedFocus: false,
-            sendBehavior: sendBehavior,
-            pasteLargeTextAsAttachment: pasteLargeTextAsAttachment,
-            largeTextPasteThreshold: largeTextPasteThreshold,
-            controller: controller,
-            onFocusChanged: { _ in },
-            onHasLiveTextChanged: { _ in },
-            onPasteImageData: onPasteImageData,
-            onPasteFileURLs: onPasteFileURLs,
-            onPasteLargeText: onPasteLargeText,
-            onSubmit: onSubmit
-        )
-        let coordinator = view.makeCoordinator()
-        let scrollView = MacComposerScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        scrollView.maxLines = maxLines
-        let textView = MacComposerNSTextView.makeEditor()
-        textView.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
-        textView.delegate = coordinator
-        textView.sendBehavior = sendBehavior
-        textView.pasteLargeTextAsAttachment = pasteLargeTextAsAttachment
-        textView.largeTextPasteThreshold = largeTextPasteThreshold
-        coordinator.scrollView = scrollView
-        coordinator.textView = textView
-        coordinator.lastSyncedText = initialText
-        textView.onMarkedTextChanged = { [weak coordinator] in
-            coordinator?.handleMarkedTextChanged()
-        }
-        textView.onSubmit = { [weak coordinator] in
-            coordinator?.handleSubmit()
-        }
-        textView.onPasteImageData = onPasteImageData
-        textView.onPasteFileURLs = onPasteFileURLs
-        textView.onPasteLargeText = onPasteLargeText
-        if !initialText.isEmpty {
-            textView.string = initialText
-        }
-        scrollView.documentView = textView
-        controller.attach(scrollView: scrollView, textView: textView, coordinator: coordinator)
-
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 360, height: 120),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
-        window.contentView?.addSubview(scrollView)
-        window.makeFirstResponder(textView)
-
-        return (
-            window,
-            scrollView,
-            textView,
-            controller,
-            coordinator,
-            { boundText },
-            { boundText = $0 }
-        )
-    }
-
-    private func makeKeyDownEvent(
-        keyCode: UInt16,
-        characters: String = "\r",
-        modifiers: NSEvent.ModifierFlags = [],
-        windowNumber: Int = 0
-    ) throws -> NSEvent {
-        try XCTUnwrap(
-            NSEvent.keyEvent(
-                with: .keyDown,
-                location: .zero,
-                modifierFlags: modifiers,
-                timestamp: 0,
-                windowNumber: windowNumber,
-                context: nil,
-                characters: characters,
-                charactersIgnoringModifiers: characters,
-                isARepeat: false,
-                keyCode: keyCode
+        private func makeMacComposerHarness(
+            initialText: String = "",
+            maxLines: Int = 5,
+            sendBehavior: AssistantComposerSendBehavior = .returnToSend,
+            pasteLargeTextAsAttachment: Bool = true,
+            largeTextPasteThreshold: Int = 1000,
+            onPasteImageData: @escaping (Data) -> Void = { _ in },
+            onPasteFileURLs: @escaping ([URL]) -> Void = { _ in },
+            onPasteLargeText: @escaping (String) -> Void = { _ in },
+            onSubmit: @escaping () -> Void = {}
+        ) -> (
+            window: NSWindow,
+            scrollView: MacComposerScrollView,
+            textView: MacComposerNSTextView,
+            controller: MacComposerEditorController,
+            coordinator: MacComposerTextView.Coordinator,
+            getBoundText: () -> String,
+            setBoundText: (String) -> Void
+        ) {
+            _ = NSApplication.shared
+            var boundText = initialText
+            let controller = MacComposerEditorController()
+            let binding = Binding<String>(
+                get: { boundText },
+                set: { boundText = $0 }
             )
-        )
-    }
+            let view = MacComposerTextView(
+                text: binding,
+                placeholder: "Ask anything…",
+                compact: false,
+                maxLines: maxLines,
+                accentColor: .blue,
+                conversationID: UUID(),
+                requestedFocus: false,
+                sendBehavior: sendBehavior,
+                pasteLargeTextAsAttachment: pasteLargeTextAsAttachment,
+                largeTextPasteThreshold: largeTextPasteThreshold,
+                controller: controller,
+                onFocusChanged: { _ in },
+                onHasLiveTextChanged: { _ in },
+                onPasteImageData: onPasteImageData,
+                onPasteFileURLs: onPasteFileURLs,
+                onPasteLargeText: onPasteLargeText,
+                onSubmit: onSubmit
+            )
+            let coordinator = view.makeCoordinator()
+            let scrollView = MacComposerScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+            scrollView.maxLines = maxLines
+            let textView = MacComposerNSTextView.makeEditor()
+            textView.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
+            textView.delegate = coordinator
+            textView.sendBehavior = sendBehavior
+            textView.pasteLargeTextAsAttachment = pasteLargeTextAsAttachment
+            textView.largeTextPasteThreshold = largeTextPasteThreshold
+            coordinator.scrollView = scrollView
+            coordinator.textView = textView
+            coordinator.lastSyncedText = initialText
+            textView.onMarkedTextChanged = { [weak coordinator] in
+                coordinator?.handleMarkedTextChanged()
+            }
+            textView.onSubmit = { [weak coordinator] in
+                coordinator?.handleSubmit()
+            }
+            textView.onPasteImageData = onPasteImageData
+            textView.onPasteFileURLs = onPasteFileURLs
+            textView.onPasteLargeText = onPasteLargeText
+            if !initialText.isEmpty {
+                textView.string = initialText
+            }
+            scrollView.documentView = textView
+            controller.attach(scrollView: scrollView, textView: textView, coordinator: coordinator)
 
-    func testMacComposerKeyPolicyMatrix() {
-        XCTAssertEqual(
-            MacComposerKeyPolicy.actionForReturnKey(modifiers: [], hasMarkedText: false),
-            .submit
-        )
-        XCTAssertEqual(
-            MacComposerKeyPolicy.actionForReturnKey(modifiers: [.numericPad, .capsLock], hasMarkedText: false),
-            .submit
-        )
-        XCTAssertEqual(
-            MacComposerKeyPolicy.actionForReturnKey(modifiers: [], hasMarkedText: true),
-            .letIMEHandle
-        )
-        XCTAssertEqual(
-            MacComposerKeyPolicy.actionForReturnKey(modifiers: [.command], hasMarkedText: false),
-            .insertNewline
-        )
-        XCTAssertEqual(
-            MacComposerKeyPolicy.actionForReturnKey(modifiers: [.command], hasMarkedText: true),
-            .insertNewline
-        )
-        XCTAssertEqual(
-            MacComposerKeyPolicy.actionForReturnKey(modifiers: [.shift], hasMarkedText: false),
-            .insertNewline
-        )
-        XCTAssertEqual(
-            MacComposerKeyPolicy.actionForReturnKey(modifiers: [.option], hasMarkedText: false),
-            .insertNewline
-        )
-        XCTAssertEqual(
-            MacComposerKeyPolicy.actionForReturnKey(modifiers: [.control], hasMarkedText: false),
-            .insertNewline
-        )
-    }
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 360, height: 120),
+                styleMask: [.titled],
+                backing: .buffered,
+                defer: false
+            )
+            window.contentView?.addSubview(scrollView)
+            window.makeFirstResponder(textView)
 
-    func testMacComposerIMECompositionPreventsEarlySubmitAndClearsOnSend() throws {
-        var submitCount = 0
-        let harness = makeMacComposerHarness(initialText: "帮我", onSubmit: {
-            submitCount += 1
-        })
-        let textView = harness.textView
-        let controller = harness.controller
+            return (
+                window,
+                scrollView,
+                textView,
+                controller,
+                coordinator,
+                { boundText },
+                { boundText = $0 }
+            )
+        }
 
-        // Simulate Chinese IME: first 2 characters committed ("帮我"), rest still marked.
-        textView.setSelectedRange(NSRange(location: 2, length: 0))
-        textView.setMarkedText(
-            "看一下这个bug",
-            selectedRange: NSRange(location: 8, length: 0),
-            replacementRange: NSRange(location: NSNotFound, length: 0)
-        )
-        XCTAssertTrue(textView.hasMarkedText())
-        XCTAssertEqual(textView.string, "帮我看一下这个bug")
+        private func makeKeyDownEvent(
+            keyCode: UInt16,
+            characters: String = "\r",
+            modifiers: NSEvent.ModifierFlags = [],
+            windowNumber: Int = 0
+        ) throws -> NSEvent {
+            try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown,
+                    location: .zero,
+                    modifierFlags: modifiers,
+                    timestamp: 0,
+                    windowNumber: windowNumber,
+                    context: nil,
+                    characters: characters,
+                    charactersIgnoringModifiers: characters,
+                    isARepeat: false,
+                    keyCode: keyCode
+                )
+            )
+        }
 
-        // Pressing plain Return while composing must NOT prematurely submit only "帮我".
-        let returnDuringIME = try makeKeyDownEvent(
-            keyCode: MacComposerKeyPolicy.returnKeyCode,
-            modifiers: [],
-            windowNumber: harness.window.windowNumber
-        )
-        textView.keyDown(with: returnDuringIME)
-        XCTAssertEqual(submitCount, 0, "Plain Return during active IME composition must not submit")
+        func testMacComposerKeyPolicyMatrix() {
+            XCTAssertEqual(
+                MacComposerKeyPolicy.actionForReturnKey(modifiers: [], hasMarkedText: false),
+                .submit
+            )
+            XCTAssertEqual(
+                MacComposerKeyPolicy.actionForReturnKey(modifiers: [.numericPad, .capsLock], hasMarkedText: false),
+                .submit
+            )
+            XCTAssertEqual(
+                MacComposerKeyPolicy.actionForReturnKey(modifiers: [], hasMarkedText: true),
+                .letIMEHandle
+            )
+            XCTAssertEqual(
+                MacComposerKeyPolicy.actionForReturnKey(modifiers: [.command], hasMarkedText: false),
+                .insertNewline
+            )
+            XCTAssertEqual(
+                MacComposerKeyPolicy.actionForReturnKey(modifiers: [.command], hasMarkedText: true),
+                .insertNewline
+            )
+            XCTAssertEqual(
+                MacComposerKeyPolicy.actionForReturnKey(modifiers: [.shift], hasMarkedText: false),
+                .insertNewline
+            )
+            XCTAssertEqual(
+                MacComposerKeyPolicy.actionForReturnKey(modifiers: [.option], hasMarkedText: false),
+                .insertNewline
+            )
+            XCTAssertEqual(
+                MacComposerKeyPolicy.actionForReturnKey(modifiers: [.control], hasMarkedText: false),
+                .insertNewline
+            )
+        }
 
-        // Clicking Send while marked text is active must commit the full sentence and clear completely.
-        let committed = controller.commitAndReadText()
-        XCTAssertEqual(committed, "帮我看一下这个bug")
-        XCTAssertFalse(textView.hasMarkedText())
+        func testMacComposerIMECompositionPreventsEarlySubmitAndClearsOnSend() throws {
+            var submitCount = 0
+            let harness = makeMacComposerHarness(initialText: "帮我", onSubmit: {
+                submitCount += 1
+            })
+            let textView = harness.textView
+            let controller = harness.controller
 
-        controller.clearText()
-        XCTAssertEqual(textView.string, "")
-        XCTAssertFalse(textView.hasMarkedText())
-        XCTAssertEqual(textView.selectedRange(), NSRange(location: 0, length: 0))
+            // Simulate Chinese IME: first 2 characters committed ("帮我"), rest still marked.
+            textView.setSelectedRange(NSRange(location: 2, length: 0))
+            textView.setMarkedText(
+                "看一下这个bug",
+                selectedRange: NSRange(location: 8, length: 0),
+                replacementRange: NSRange(location: NSNotFound, length: 0)
+            )
+            XCTAssertTrue(textView.hasMarkedText())
+            XCTAssertEqual(textView.string, "帮我看一下这个bug")
 
-        // After committing normal text with no marked text, plain Return and Keypad Enter submit.
-        textView.string = "完整的一句话"
-        let plainReturn = try makeKeyDownEvent(
-            keyCode: MacComposerKeyPolicy.returnKeyCode,
-            modifiers: [],
-            windowNumber: harness.window.windowNumber
-        )
-        textView.keyDown(with: plainReturn)
-        XCTAssertEqual(submitCount, 1)
-
-        let keypadEnter = try makeKeyDownEvent(
-            keyCode: MacComposerKeyPolicy.keypadEnterKeyCode,
-            characters: "\u{03}",
-            modifiers: [.numericPad],
-            windowNumber: harness.window.windowNumber
-        )
-        textView.keyDown(with: keypadEnter)
-        XCTAssertEqual(submitCount, 2)
-    }
-
-    func testMacComposerCommandReturnInsertsNewlineAndGrowsHeight() throws {
-        var submitCount = 0
-        let harness = makeMacComposerHarness(initialText: "第一行第二行", maxLines: 5, onSubmit: {
-            submitCount += 1
-        })
-        let textView = harness.textView
-        let scrollView = harness.scrollView
-        let singleLineHeight = scrollView.preferredHeight(forWidth: 320)
-
-        // Place caret between "第一行" and "第二行" and press Command+Return.
-        textView.setSelectedRange(NSRange(location: 3, length: 0))
-        let cmdReturn = try makeKeyDownEvent(
-            keyCode: MacComposerKeyPolicy.returnKeyCode,
-            modifiers: [.command],
-            windowNumber: harness.window.windowNumber
-        )
-        let handled = textView.performKeyEquivalent(with: cmdReturn)
-        XCTAssertTrue(handled, "Command+Return must be handled when composer is focused")
-        XCTAssertEqual(submitCount, 0, "Command+Return must insert a newline instead of submitting")
-        XCTAssertEqual(textView.string, "第一行\n第二行")
-        XCTAssertEqual(textView.selectedRange(), NSRange(location: 4, length: 0))
-
-        let twoLineHeight = scrollView.preferredHeight(forWidth: 320)
-        XCTAssertGreaterThan(twoLineHeight, singleLineHeight)
-
-        // Command+KeypadEnter also inserts a newline.
-        textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
-        let cmdKeypadEnter = try makeKeyDownEvent(
-            keyCode: MacComposerKeyPolicy.keypadEnterKeyCode,
-            characters: "\u{03}",
-            modifiers: [.command, .numericPad],
-            windowNumber: harness.window.windowNumber
-        )
-        XCTAssertTrue(textView.performKeyEquivalent(with: cmdKeypadEnter))
-        XCTAssertEqual(submitCount, 0)
-        XCTAssertEqual(textView.string, "第一行\n第二行\n")
-        XCTAssertGreaterThan(scrollView.preferredHeight(forWidth: 320), twoLineHeight)
-
-        // Shift+Return, Option+Return, and Control+Return insert newlines without submitting.
-        for mod: NSEvent.ModifierFlags in [[.shift], [.option], [.control]] {
-            let before = textView.string
-            let event = try makeKeyDownEvent(
+            // Pressing plain Return while composing must NOT prematurely submit only "帮我".
+            let returnDuringIME = try makeKeyDownEvent(
                 keyCode: MacComposerKeyPolicy.returnKeyCode,
-                modifiers: mod,
+                modifiers: [],
                 windowNumber: harness.window.windowNumber
             )
-            textView.keyDown(with: event)
-            XCTAssertEqual(submitCount, 0)
-            XCTAssertEqual(textView.string, before + "\n")
+            textView.keyDown(with: returnDuringIME)
+            XCTAssertEqual(submitCount, 0, "Plain Return during active IME composition must not submit")
+
+            // Clicking Send while marked text is active must commit the full sentence and clear completely.
+            let committed = controller.commitAndReadText()
+            XCTAssertEqual(committed, "帮我看一下这个bug")
+            XCTAssertFalse(textView.hasMarkedText())
+
+            controller.clearText()
+            XCTAssertEqual(textView.string, "")
+            XCTAssertFalse(textView.hasMarkedText())
+            XCTAssertEqual(textView.selectedRange(), NSRange(location: 0, length: 0))
+
+            // After committing normal text with no marked text, plain Return and Keypad Enter submit.
+            textView.string = "完整的一句话"
+            let plainReturn = try makeKeyDownEvent(
+                keyCode: MacComposerKeyPolicy.returnKeyCode,
+                modifiers: [],
+                windowNumber: harness.window.windowNumber
+            )
+            textView.keyDown(with: plainReturn)
+            XCTAssertEqual(submitCount, 1)
+
+            let keypadEnter = try makeKeyDownEvent(
+                keyCode: MacComposerKeyPolicy.keypadEnterKeyCode,
+                characters: "\u{03}",
+                modifiers: [.numericPad],
+                windowNumber: harness.window.windowNumber
+            )
+            textView.keyDown(with: keypadEnter)
+            XCTAssertEqual(submitCount, 2)
         }
 
-        // Height caps at maxLines and shrinks back to one line on clearText().
-        let cappedHeight = scrollView.preferredHeight(forWidth: 320)
-        textView.string += "\n6\n7\n8\n9\n10"
-        XCTAssertEqual(scrollView.preferredHeight(forWidth: 320), cappedHeight, accuracy: 0.5)
+        func testMacComposerCommandReturnInsertsNewlineAndGrowsHeight() throws {
+            var submitCount = 0
+            let harness = makeMacComposerHarness(initialText: "第一行第二行", maxLines: 5, onSubmit: {
+                submitCount += 1
+            })
+            let textView = harness.textView
+            let scrollView = harness.scrollView
+            let singleLineHeight = scrollView.preferredHeight(forWidth: 320)
 
-        harness.controller.clearText()
-        XCTAssertEqual(textView.string, "")
-        XCTAssertEqual(scrollView.preferredHeight(forWidth: 320), singleLineHeight, accuracy: 0.5)
+            // Place caret between "第一行" and "第二行" and press Command+Return.
+            textView.setSelectedRange(NSRange(location: 3, length: 0))
+            let cmdReturn = try makeKeyDownEvent(
+                keyCode: MacComposerKeyPolicy.returnKeyCode,
+                modifiers: [.command],
+                windowNumber: harness.window.windowNumber
+            )
+            let handled = textView.performKeyEquivalent(with: cmdReturn)
+            XCTAssertTrue(handled, "Command+Return must be handled when composer is focused")
+            XCTAssertEqual(submitCount, 0, "Command+Return must insert a newline instead of submitting")
+            XCTAssertEqual(textView.string, "第一行\n第二行")
+            XCTAssertEqual(textView.selectedRange(), NSRange(location: 4, length: 0))
 
-        // Command+Return while composing commits marked text and inserts newline.
-        textView.string = "前缀"
-        textView.setSelectedRange(NSRange(location: 2, length: 0))
-        textView.setMarkedText(
-            "组字中",
-            selectedRange: NSRange(location: 3, length: 0),
-            replacementRange: NSRange(location: NSNotFound, length: 0)
-        )
-        XCTAssertTrue(textView.performKeyEquivalent(with: cmdReturn))
-        XCTAssertEqual(submitCount, 0)
-        XCTAssertFalse(textView.hasMarkedText())
-        XCTAssertEqual(textView.string, "前缀组字中\n")
+            let twoLineHeight = scrollView.preferredHeight(forWidth: 320)
+            XCTAssertGreaterThan(twoLineHeight, singleLineHeight)
 
-        // When editor is NOT first responder, performKeyEquivalent must not hijack Command+Return.
-        harness.window.makeFirstResponder(nil)
-        XCTAssertFalse(textView.performKeyEquivalent(with: cmdReturn))
-        XCTAssertEqual(textView.string, "前缀组字中\n")
-    }
+            // Command+KeypadEnter also inserts a newline.
+            textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
+            let cmdKeypadEnter = try makeKeyDownEvent(
+                keyCode: MacComposerKeyPolicy.keypadEnterKeyCode,
+                characters: "\u{03}",
+                modifiers: [.command, .numericPad],
+                windowNumber: harness.window.windowNumber
+            )
+            XCTAssertTrue(textView.performKeyEquivalent(with: cmdKeypadEnter))
+            XCTAssertEqual(submitCount, 0)
+            XCTAssertEqual(textView.string, "第一行\n第二行\n")
+            XCTAssertGreaterThan(scrollView.preferredHeight(forWidth: 320), twoLineHeight)
 
-    func testMacComposerLayoutMaintainsClickableHeightAndResetsAfterClear() {
-        let harness = makeMacComposerHarness(initialText: "", maxLines: 5)
-        let scrollView = harness.scrollView
-        let textView = harness.textView
-        textView.frame = .zero
+            // Shift+Return, Option+Return, and Control+Return insert newlines without submitting.
+            for mod: NSEvent.ModifierFlags in [[.shift], [.option], [.control]] {
+                let before = textView.string
+                let event = try makeKeyDownEvent(
+                    keyCode: MacComposerKeyPolicy.returnKeyCode,
+                    modifiers: mod,
+                    windowNumber: harness.window.windowNumber
+                )
+                textView.keyDown(with: event)
+                XCTAssertEqual(submitCount, 0)
+                XCTAssertEqual(textView.string, before + "\n")
+            }
 
-        let singleLineHeight = scrollView.preferredHeight(forWidth: 320)
-        scrollView.frame = NSRect(x: 0, y: 0, width: 320, height: singleLineHeight)
-        scrollView.layoutSubtreeIfNeeded()
-        XCTAssertEqual(textView.frame.width, scrollView.contentSize.width, accuracy: 0.5)
-        XCTAssertGreaterThanOrEqual(textView.frame.height, singleLineHeight - 0.5)
+            // Height caps at maxLines and shrinks back to one line on clearText().
+            let cappedHeight = scrollView.preferredHeight(forWidth: 320)
+            textView.string += "\n6\n7\n8\n9\n10"
+            XCTAssertEqual(scrollView.preferredHeight(forWidth: 320), cappedHeight, accuracy: 0.5)
 
-        textView.string = (1 ... 10).map { "line \($0)" }.joined(separator: "\n")
-        let cappedHeight = scrollView.preferredHeight(forWidth: 320)
-        scrollView.frame = NSRect(x: 0, y: 0, width: 320, height: cappedHeight)
-        scrollView.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThan(textView.frame.height, cappedHeight)
+            harness.controller.clearText()
+            XCTAssertEqual(textView.string, "")
+            XCTAssertEqual(scrollView.preferredHeight(forWidth: 320), singleLineHeight, accuracy: 0.5)
 
-        harness.controller.clearText()
-        let resetHeight = scrollView.preferredHeight(forWidth: 320)
-        scrollView.frame = NSRect(x: 0, y: 0, width: 320, height: resetHeight)
-        scrollView.layoutSubtreeIfNeeded()
-        XCTAssertEqual(resetHeight, singleLineHeight, accuracy: 0.5)
-        XCTAssertEqual(textView.frame.height, singleLineHeight, accuracy: 0.5)
-    }
+            // Command+Return while composing commits marked text and inserts newline.
+            textView.string = "前缀"
+            textView.setSelectedRange(NSRange(location: 2, length: 0))
+            textView.setMarkedText(
+                "组字中",
+                selectedRange: NSRange(location: 3, length: 0),
+                replacementRange: NSRange(location: NSNotFound, length: 0)
+            )
+            XCTAssertTrue(textView.performKeyEquivalent(with: cmdReturn))
+            XCTAssertEqual(submitCount, 0)
+            XCTAssertFalse(textView.hasMarkedText())
+            XCTAssertEqual(textView.string, "前缀组字中\n")
 
-    func testMacComposerCommandReturnToSendModeAndClipboardPaste() throws {
-        var submitCount = 0
-        var pastedImageBytes: Data?
-        var pastedLargeStrings: [String] = []
+            // When editor is NOT first responder, performKeyEquivalent must not hijack Command+Return.
+            harness.window.makeFirstResponder(nil)
+            XCTAssertFalse(textView.performKeyEquivalent(with: cmdReturn))
+            XCTAssertEqual(textView.string, "前缀组字中\n")
+        }
 
-        let harness = makeMacComposerHarness(
-            initialText: "hello",
-            sendBehavior: .commandReturnToSend,
-            pasteLargeTextAsAttachment: true,
-            largeTextPasteThreshold: 128,
-            onPasteImageData: { pastedImageBytes = $0 },
-            onPasteLargeText: { pastedLargeStrings.append($0) },
-            onSubmit: { submitCount += 1 }
-        )
-        let textView = harness.textView
-        textView.setSelectedRange(NSRange(location: 5, length: 0))
+        func testMacComposerLayoutMaintainsClickableHeightAndResetsAfterClear() {
+            let harness = makeMacComposerHarness(initialText: "", maxLines: 5)
+            let scrollView = harness.scrollView
+            let textView = harness.textView
+            textView.frame = .zero
 
-        // In `.commandReturnToSend` mode, plain Return inserts a newline instead of submitting.
-        let plainReturn = try makeKeyDownEvent(
-            keyCode: MacComposerKeyPolicy.returnKeyCode,
-            modifiers: [],
-            windowNumber: harness.window.windowNumber
-        )
-        textView.keyDown(with: plainReturn)
-        XCTAssertEqual(submitCount, 0)
-        XCTAssertEqual(textView.string, "hello\n")
+            let singleLineHeight = scrollView.preferredHeight(forWidth: 320)
+            scrollView.frame = NSRect(x: 0, y: 0, width: 320, height: singleLineHeight)
+            scrollView.layoutSubtreeIfNeeded()
+            XCTAssertEqual(textView.frame.width, scrollView.contentSize.width, accuracy: 0.5)
+            XCTAssertGreaterThanOrEqual(textView.frame.height, singleLineHeight - 0.5)
 
-        // Command+Return submits in `.commandReturnToSend` mode (even while composing).
-        textView.setMarkedText(
-            "世界",
-            selectedRange: NSRange(location: 2, length: 0),
-            replacementRange: NSRange(location: NSNotFound, length: 0)
-        )
-        let cmdReturn = try makeKeyDownEvent(
-            keyCode: MacComposerKeyPolicy.returnKeyCode,
-            modifiers: [.command],
-            windowNumber: harness.window.windowNumber
-        )
-        XCTAssertTrue(textView.performKeyEquivalent(with: cmdReturn))
-        XCTAssertEqual(submitCount, 1)
-        XCTAssertFalse(textView.hasMarkedText())
-        XCTAssertEqual(textView.string, "hello\n世界")
+            textView.string = (1 ... 10).map { "line \($0)" }.joined(separator: "\n")
+            let cappedHeight = scrollView.preferredHeight(forWidth: 320)
+            scrollView.frame = NSRect(x: 0, y: 0, width: 320, height: cappedHeight)
+            scrollView.layoutSubtreeIfNeeded()
+            XCTAssertGreaterThan(textView.frame.height, cappedHeight)
 
-        // Clipboard image & large-text attachment pasting using isolated pasteboard.
-        let pb = NSPasteboard.withUniqueName()
-        let samplePNG = try makeSyntheticImageData(width: 64, height: 64, alpha: 1.0, utType: .png, includeGPS: false)
-        pb.clearContents()
-        pb.setData(samplePNG, forType: .png)
-        XCTAssertTrue(textView.handleAttachmentPaste(from: pb, forceAsAttachment: false))
-        XCTAssertEqual(pastedImageBytes, samplePNG)
+            harness.controller.clearText()
+            let resetHeight = scrollView.preferredHeight(forWidth: 320)
+            scrollView.frame = NSRect(x: 0, y: 0, width: 320, height: resetHeight)
+            scrollView.layoutSubtreeIfNeeded()
+            XCTAssertEqual(resetHeight, singleLineHeight, accuracy: 0.5)
+            XCTAssertEqual(textView.frame.height, singleLineHeight, accuracy: 0.5)
+        }
 
-        let shortText = "short snippet"
-        pb.clearContents()
-        pb.setString(shortText, forType: .string)
-        XCTAssertFalse(textView.handleAttachmentPaste(from: pb, forceAsAttachment: false))
-        XCTAssertTrue(textView.handleAttachmentPaste(from: pb, forceAsAttachment: true))
-        XCTAssertEqual(pastedLargeStrings.last, shortText)
+        func testMacComposerCommandReturnToSendModeAndClipboardPaste() throws {
+            var submitCount = 0
+            var pastedImageBytes: Data?
+            var pastedLargeStrings: [String] = []
 
-        let longText = String(repeating: "A", count: 200)
-        pb.clearContents()
-        pb.setString(longText, forType: .string)
-        XCTAssertTrue(textView.handleAttachmentPaste(from: pb, forceAsAttachment: false))
-        XCTAssertEqual(pastedLargeStrings.last, longText)
-    }
+            let harness = makeMacComposerHarness(
+                initialText: "hello",
+                sendBehavior: .commandReturnToSend,
+                pasteLargeTextAsAttachment: true,
+                largeTextPasteThreshold: 128,
+                onPasteImageData: { pastedImageBytes = $0 },
+                onPasteLargeText: { pastedLargeStrings.append($0) },
+                onSubmit: { submitCount += 1 }
+            )
+            let textView = harness.textView
+            textView.setSelectedRange(NSRange(location: 5, length: 0))
+
+            // In `.commandReturnToSend` mode, plain Return inserts a newline instead of submitting.
+            let plainReturn = try makeKeyDownEvent(
+                keyCode: MacComposerKeyPolicy.returnKeyCode,
+                modifiers: [],
+                windowNumber: harness.window.windowNumber
+            )
+            textView.keyDown(with: plainReturn)
+            XCTAssertEqual(submitCount, 0)
+            XCTAssertEqual(textView.string, "hello\n")
+
+            // Command+Return submits in `.commandReturnToSend` mode (even while composing).
+            textView.setMarkedText(
+                "世界",
+                selectedRange: NSRange(location: 2, length: 0),
+                replacementRange: NSRange(location: NSNotFound, length: 0)
+            )
+            let cmdReturn = try makeKeyDownEvent(
+                keyCode: MacComposerKeyPolicy.returnKeyCode,
+                modifiers: [.command],
+                windowNumber: harness.window.windowNumber
+            )
+            XCTAssertTrue(textView.performKeyEquivalent(with: cmdReturn))
+            XCTAssertEqual(submitCount, 1)
+            XCTAssertFalse(textView.hasMarkedText())
+            XCTAssertEqual(textView.string, "hello\n世界")
+
+            // Clipboard image & large-text attachment pasting using isolated pasteboard.
+            let pb = NSPasteboard.withUniqueName()
+            let samplePNG = try makeSyntheticImageData(width: 64, height: 64, alpha: 1.0, utType: .png, includeGPS: false)
+            pb.clearContents()
+            pb.setData(samplePNG, forType: .png)
+            XCTAssertTrue(textView.handleAttachmentPaste(from: pb, forceAsAttachment: false))
+            XCTAssertEqual(pastedImageBytes, samplePNG)
+
+            let shortText = "short snippet"
+            pb.clearContents()
+            pb.setString(shortText, forType: .string)
+            XCTAssertFalse(textView.handleAttachmentPaste(from: pb, forceAsAttachment: false))
+            XCTAssertTrue(textView.handleAttachmentPaste(from: pb, forceAsAttachment: true))
+            XCTAssertEqual(pastedLargeStrings.last, shortText)
+
+            let longText = String(repeating: "A", count: 200)
+            pb.clearContents()
+            pb.setString(longText, forType: .string)
+            XCTAssertTrue(textView.handleAttachmentPaste(from: pb, forceAsAttachment: false))
+            XCTAssertEqual(pastedLargeStrings.last, longText)
+        }
     #endif
 
     private func makeSyntheticImageData(
@@ -1176,7 +1176,7 @@ final class AssistantKitTests: XCTestCase {
         XCTAssertEqual(store.provider(id: decoded.id)?.pinnedModels, [])
     }
 
-    func testHapticStrengthPersistenceAndToggleMemory() throws {
+    func testHapticStrengthPersistenceAndToggleMemory() {
         let (defaults, suite) = makeIsolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 

@@ -147,14 +147,15 @@ public extension Image {
 }
 
 #if os(macOS)
+    @MainActor
     extension RXIcon {
-        @MainActor private static var images: [String: NSImage] = [:]
+        private static var images: [String: NSImage] = [:]
 
         /// The icon as an AppKit image. A toolbar button or a menu item is
         /// made from its label's image by AppKit, which finds a custom symbol
         /// only this way (by name it found nothing, and drew a blank), and then
         /// sizes it as it does an SF Symbol.
-        @MainActor static func appKitImage(_ systemName: String) -> NSImage? {
+        static func appKitImage(_ systemName: String) -> NSImage? {
             guard let name = lucide[systemName], inMainBundle else { return nil }
             if let image = images[name] { return image }
             let image = NSImage(symbolName: "lucide.\(name)", bundle: .main, variableValue: 1)?
@@ -165,23 +166,24 @@ public extension Image {
     }
 #endif
 
+@MainActor
 public extension Label where Title == Text, Icon == Image {
     /// A title with Tamio's icon for an SF Symbol name, as a toolbar button,
     /// a menu item or a list row shows it: at the size AppKit gives it there,
     /// body size elsewhere.
-    @MainActor
     init(_ titleKey: LocalizedStringKey, rx systemName: String) {
         self.init { Text(titleKey) } icon: { Image.labelIcon(systemName) }
     }
 
-    @MainActor @_disfavoredOverload
-    init<S: StringProtocol>(_ title: S, rx systemName: String) {
+    @_disfavoredOverload
+    init(_ title: some StringProtocol, rx systemName: String) {
         self.init { Text(verbatim: String(title)) } icon: { Image.labelIcon(systemName) }
     }
 }
 
+@MainActor
 extension Image {
-    @MainActor static func labelIcon(_ systemName: String) -> Image {
+    static func labelIcon(_ systemName: String) -> Image {
         #if os(macOS)
             if let image = RXIcon.appKitImage(systemName) { return Image(nsImage: image) }
         #endif

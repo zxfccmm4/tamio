@@ -117,7 +117,7 @@ final class OpenSSHConfigScannerTests: XCTestCase {
     func testBoundsRejectLargeFilesAliasFloodsAndDeepIncludes() throws {
         let fixture = try SSHConfigFixture()
         defer { fixture.remove() }
-        let large = try fixture.write("large", String(repeating: "# comment\n", count: 120000))
+        let large = try fixture.write("large", String(repeating: "# comment\n", count: 120_000))
         XCTAssertThrowsError(try OpenSSHConfigScanner.scan(path: large.path, systemConfig: nil))
         let aliases = try fixture.write("aliases", (0 ... 512).map { "Host alias\($0)\n" }.joined())
         XCTAssertThrowsError(try OpenSSHConfigScanner.scan(path: aliases.path, systemConfig: nil))
@@ -146,8 +146,7 @@ final class OpenSSHConfigScannerTests: XCTestCase {
         do {
             _ = try await task.value
             XCTFail("Cancelled scan returned a result")
-        } catch is CancellationError {
-        }
+        } catch is CancellationError {}
     }
 }
 

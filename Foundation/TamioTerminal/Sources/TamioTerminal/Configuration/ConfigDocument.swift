@@ -7,9 +7,10 @@ struct ConfigDocument: Codable, Equatable, Sendable {
     func values(_ key: String, catalog: ConfigCatalog = .shared) -> [String] {
         overrides[key] ?? TamioTerminalConfiguration.runtimeDefaults[key] ?? catalog.setting(key: key)?.defaultValue.values ?? []
     }
+
     func text(_ key: String) -> String { values(key).first ?? "" }
 
-    mutating func set(_ key: String, _ values: [String], catalog: ConfigCatalog = .shared) {
+    mutating func set(_ key: String, _ values: [String], catalog _: ConfigCatalog = .shared) {
         // Keep explicit intent, even when it equals Ghostty's default: Tamio has
         // legacy defaults (font size/thickening) that can differ from the catalog.
         // Export still removes default-valued entries; Reset removes the override.
@@ -34,8 +35,9 @@ struct ConfigDocument: Codable, Equatable, Sendable {
             if ["background", "foreground", "cursor-color", "selection-background", "selection-foreground"].contains(key),
                value.count == 6, UInt32(value, radix: 16) != nil { value = "#" + value }
             if key == "palette" {
-                guard let eq = value.firstIndex(of: "="), let slot = Int(value[..<eq]), (0...255).contains(slot),
-                      !value[value.index(after: eq)...].isEmpty else {
+                guard let eq = value.firstIndex(of: "="), let slot = Int(value[..<eq]), (0 ... 255).contains(slot),
+                      !value[value.index(after: eq)...].isEmpty
+                else {
                     throw ConfigError.message(String(format: ConfigLayout.tr("error.line_palette_format", default: "Line %d: palette needs an index from 0 to 255 and a color"), index + 1))
                 }
             }
@@ -62,10 +64,11 @@ struct ConfigDocument: Codable, Equatable, Sendable {
         var result: [Int: String] = [:]
         for item in overrides["palette"] ?? [] {
             let parts = item.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-            if parts.count == 2, let i = Int(parts[0]), (0...255).contains(i) { result[i] = String(parts[1]) }
+            if parts.count == 2, let i = Int(parts[0]), (0 ... 255).contains(i) { result[i] = String(parts[1]) }
         }
         return result
     }
+
     mutating func setPalette(_ index: Int, color: String?) {
         var slots = paletteOverrides
         slots[index] = color
@@ -79,8 +82,8 @@ struct ConfigDocument: Codable, Equatable, Sendable {
             let defaults = ConfigCatalog.shared.setting(key: key)?.defaultValue.values ?? []
             if let setting = ConfigCatalog.shared.setting(key: key), overrides[key] == setting.defaultValue.values { continue }
             for value in overrides[key] ?? [] {
-                if key == "keybind" && defaults.contains(value) { continue }
-                if ConfigCatalog.shared.setting(key: key)?.repeatable == true && value.trimmingCharacters(in: .whitespaces).isEmpty { continue }
+                if key == "keybind", defaults.contains(value) { continue }
+                if ConfigCatalog.shared.setting(key: key)?.repeatable == true, value.trimmingCharacters(in: .whitespaces).isEmpty { continue }
                 if key == "palette" {
                     let p = value.split(separator: "=", maxSplits: 1)
                     if p.count == 2, let i = Int(p[0]), defaults.indices.contains(i), defaults[i] == p[1] { continue }
@@ -90,6 +93,7 @@ struct ConfigDocument: Codable, Equatable, Sendable {
         }
         return lines.joined(separator: "\n")
     }
+
     func shareURL(only keys: Set<String>? = nil) -> String? {
         let encoded = Data(serialized(header: false, only: keys).utf8).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
@@ -97,11 +101,13 @@ struct ConfigDocument: Codable, Equatable, Sendable {
         let url = "https://ghostty.zerebos.com/#share=" + encoded
         return url.count <= 1800 ? url : nil
     }
+
     static func decodeShareOrText(_ source: String) throws -> String {
         let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("https://") || trimmed.hasPrefix("http://") || trimmed.hasPrefix("#share=") else { return source }
         guard let payload = trimmed.components(separatedBy: "#").last?
-            .components(separatedBy: "&").first(where: { $0.hasPrefix("share=") })?.dropFirst(6), !payload.isEmpty else {
+            .components(separatedBy: "&").first(where: { $0.hasPrefix("share=") })?.dropFirst(6), !payload.isEmpty
+        else {
             throw ConfigError.message(ConfigLayout.tr("error.url_no_shared_config", default: "This URL does not contain a shared configuration"))
         }
         var base64 = String(payload).removingPercentEncoding ?? String(payload)
@@ -129,6 +135,7 @@ struct ConfigDocument: Codable, Equatable, Sendable {
         let name = Self.themeSides(raw).map { dark ? $0.dark : $0.light } ?? raw
         return ConfigCatalog.shared.themes[name]
     }
+
     func effectiveColor(_ key: String, dark: Bool) -> String {
         var value = overrides[key]?.last ?? ""
         if value.isEmpty, let theme = effectiveTheme(dark: dark) { value = theme.entries.last(where: { $0.0 == key })?.1 ?? "" }
@@ -141,6 +148,7 @@ struct ConfigDocument: Codable, Equatable, Sendable {
         }
         return value
     }
+
     func effectivePalette(_ index: Int, dark: Bool) -> String {
         if let color = paletteOverrides[index] { return color }
         if let theme = effectiveTheme(dark: dark), theme.palette.indices.contains(index) { return theme.palette[index] }

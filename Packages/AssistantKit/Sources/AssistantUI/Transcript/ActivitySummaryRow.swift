@@ -46,8 +46,8 @@ public struct ActivitySummaryRow: View, Equatable {
         self.onInspectTrace = onInspectTrace
         self.onInsertCommand = onInsertCommand
         self.onRunCommand = onRunCommand
-        self.hasInsertAction = onInsertCommand != nil
-        self.hasRunAction = onRunCommand != nil
+        hasInsertAction = onInsertCommand != nil
+        hasRunAction = onRunCommand != nil
     }
 
     public nonisolated static func == (lhs: ActivitySummaryRow, rhs: ActivitySummaryRow) -> Bool {
@@ -249,7 +249,7 @@ public struct ActivitySummaryRow: View, Equatable {
 
                             if !targets.isEmpty || durationMs > 0 {
                                 HStack(spacing: 6) {
-                                    ForEach(targets.prefix(4), id: \.self) { target in
+                                    ForEach(Array(targets.prefix(4).enumerated()), id: \.offset) { _, target in
                                         Text(target)
                                             .font(.system(size: 10, weight: .medium, design: .monospaced))
                                             .foregroundStyle(.secondary)
@@ -327,8 +327,10 @@ public struct AssistantOperationCardView: View, Equatable {
     @Environment(\.assistantTheme) private var theme
     @Environment(\.assistantHapticStrength) private var hapticStrength
     @State private var showOutput = false
+    @State private var cachedDisplayOutput: String = ""
     @State private var isHovered = false
     @State private var copied = false
+    @State private var copyResetTask: Task<Void, Never>?
     @State private var pulse = false
 
     public init(
@@ -343,9 +345,9 @@ public struct AssistantOperationCardView: View, Equatable {
         self.onInsertCommand = onInsertCommand
         self.onRunCommand = onRunCommand
         self.onInspectTrace = onInspectTrace
-        self.hasInsertAction = onInsertCommand != nil
-        self.hasRunAction = onRunCommand != nil
-        self.hasInspectTraceAction = onInspectTrace != nil
+        hasInsertAction = onInsertCommand != nil
+        hasRunAction = onRunCommand != nil
+        hasInspectTraceAction = onInspectTrace != nil
     }
 
     public nonisolated static func == (lhs: AssistantOperationCardView, rhs: AssistantOperationCardView) -> Bool {
@@ -366,13 +368,25 @@ public struct AssistantOperationCardView: View, Equatable {
         }
     }
 
-    private var displayOutput: String {
-        guard showOutput, operation.hasOutput else { return "" }
+    private func computeDisplayOutput() -> String {
+        guard operation.hasOutput else { return "" }
         let preview = operation.outputPreview(maxLines: 60)
         if preview.remainingLines > 0 {
             return preview.text + "\n" + String(localized: "+\(preview.remainingLines) more lines (open Trace for full output)", bundle: .module)
         }
         return preview.text
+    }
+
+    private func triggerCopy(_ cmd: String) {
+        AssistantPasteboard.copy(cmd)
+        AssistantHaptics.play(.success, strength: hapticStrength)
+        copyResetTask?.cancel()
+        withAnimation(.snappy(duration: 0.18)) { copied = true }
+        copyResetTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.4))
+            guard !Task.isCancelled else { return }
+            withAnimation(.snappy(duration: 0.18)) { copied = false }
+        }
     }
 
     public var body: some View {
@@ -394,54 +408,42 @@ public struct AssistantOperationCardView: View, Equatable {
                 }
 
                 #if os(macOS)
-                if isHovered, let cmd = operation.command, !cmd.isEmpty {
-                    HStack(spacing: 3) {
-                        miniActionButton(copied ? "checkmark" : "doc.on.doc", help: String(localized: "Copy", bundle: .module)) {
-                            AssistantPasteboard.copy(cmd)
-                            AssistantHaptics.play(.success, strength: hapticStrength)
-                            withAnimation(.snappy(duration: 0.18)) { copied = true }
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .seconds(1.4))
-                                withAnimation(.snappy(duration: 0.18)) { copied = false }
+                    if isHovered, let cmd = operation.command, !cmd.isEmpty {
+                        HStack(spacing: 3) {
+                            miniActionButton(copied ? "checkmark" : "doc.on.doc", help: String(localized: "Copy", bundle: .module)) {
+                                triggerCopy(cmd)
+                            }
+                            if let onInsertCommand {
+                                miniActionButton("text.insert", help: String(localized: "Insert", bundle: .module)) {
+                                    onInsertCommand(cmd)
+                                }
+                            }
+                            if let onRunCommand {
+                                miniActionButton("play.fill", help: String(localized: "Run", bundle: .module)) {
+                                    onRunCommand(cmd)
+                                }
                             }
                         }
-                        if let onInsertCommand {
-                            miniActionButton("text.insert", help: String(localized: "Insert", bundle: .module)) {
-                                onInsertCommand(cmd)
-                            }
-                        }
-                        if let onRunCommand {
-                            miniActionButton("play.fill", help: String(localized: "Run", bundle: .module)) {
-                                onRunCommand(cmd)
-                            }
-                        }
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
                     }
-                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                }
                 #else
-                if let cmd = operation.command, !cmd.isEmpty {
-                    HStack(spacing: 4) {
-                        miniActionButton(copied ? "checkmark" : "doc.on.doc", help: String(localized: "Copy", bundle: .module)) {
-                            AssistantPasteboard.copy(cmd)
-                            AssistantHaptics.play(.success, strength: hapticStrength)
-                            withAnimation(.snappy(duration: 0.18)) { copied = true }
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .seconds(1.4))
-                                withAnimation(.snappy(duration: 0.18)) { copied = false }
+                    if let cmd = operation.command, !cmd.isEmpty {
+                        HStack(spacing: 4) {
+                            miniActionButton(copied ? "checkmark" : "doc.on.doc", help: String(localized: "Copy", bundle: .module)) {
+                                triggerCopy(cmd)
                             }
-                        }
-                        if let onInsertCommand {
-                            miniActionButton("text.insert", help: String(localized: "Insert", bundle: .module)) {
-                                onInsertCommand(cmd)
+                            if let onInsertCommand {
+                                miniActionButton("text.insert", help: String(localized: "Insert", bundle: .module)) {
+                                    onInsertCommand(cmd)
+                                }
                             }
-                        }
-                        if let onRunCommand {
-                            miniActionButton("play.fill", help: String(localized: "Run", bundle: .module)) {
-                                onRunCommand(cmd)
+                            if let onRunCommand {
+                                miniActionButton("play.fill", help: String(localized: "Run", bundle: .module)) {
+                                    onRunCommand(cmd)
+                                }
                             }
                         }
                     }
-                }
                 #endif
             }
 
@@ -455,7 +457,7 @@ public struct AssistantOperationCardView: View, Equatable {
                             .padding(.vertical, 1.5)
                             .background(Color.orange.opacity(0.14), in: Capsule())
                     }
-                    ForEach(operation.targets.prefix(4), id: \.self) { target in
+                    ForEach(Array(operation.targets.prefix(4).enumerated()), id: \.offset) { _, target in
                         HStack(spacing: 3) {
                             Circle()
                                 .fill(statusColor.opacity(0.85))
@@ -501,8 +503,12 @@ public struct AssistantOperationCardView: View, Equatable {
                     HStack(spacing: 6) {
                         Button {
                             AssistantHaptics.play(.selection, strength: hapticStrength)
+                            let nextShow = !showOutput
+                            if nextShow {
+                                cachedDisplayOutput = computeDisplayOutput()
+                            }
                             withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85)) {
-                                showOutput.toggle()
+                                showOutput = nextShow
                             }
                         } label: {
                             HStack(spacing: 4) {
@@ -532,7 +538,7 @@ public struct AssistantOperationCardView: View, Equatable {
 
                     if showOutput {
                         ScrollView([.horizontal, .vertical], showsIndicators: false) {
-                            Text(displayOutput)
+                            Text(cachedDisplayOutput)
                                 .font(.system(size: 10.5, design: .monospaced))
                                 .foregroundStyle(operation.isError ? Color.red.opacity(0.92) : Color.secondary)
                                 .textSelection(.enabled)
@@ -569,6 +575,15 @@ public struct AssistantOperationCardView: View, Equatable {
             withAnimation(.easeOut(duration: 0.14)) { isHovered = hovering }
         }
         #endif
+        .onChange(of: operation.output) { _, _ in
+            if showOutput {
+                cachedDisplayOutput = computeDisplayOutput()
+            }
+        }
+        .onDisappear {
+            copyResetTask?.cancel()
+            copyResetTask = nil
+        }
     }
 
     @ViewBuilder
@@ -576,7 +591,7 @@ public struct AssistantOperationCardView: View, Equatable {
         switch operation.status {
         case .running:
             ZStack {
-                if !reduceMotion && scenePhase == .active {
+                if !reduceMotion, scenePhase == .active {
                     Circle()
                         .fill(theme.accentColor.opacity(0.28))
                         .frame(width: 14, height: 14)

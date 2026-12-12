@@ -10,8 +10,9 @@ final class ConfigSandbox: ObservableObject {
     struct Line: Identifiable {
         let id = UUID()
         let text: String
-        var palette: Int? = nil
+        var palette: Int?
     }
+
     @Published var lines: [Line] = [.init(text: "Ghostty Config · terminal playground", palette: 6), .init(text: "Type help. Files and commands in this preview are simulated.")]
     @Published var input = ""
     @Published var cwd = "/"
@@ -28,7 +29,7 @@ final class ConfigSandbox: ObservableObject {
         "/Projects/ghostty-config/src/index.ts": "import App from './App.svelte';",
         "/Programs/hello.sh": "#!/bin/bash\necho 'Hello, world!'",
         "/.bash_profile": "export TERM=ghostty",
-        "/.gitconfig": "[user]\nname = John\nemail = john@example.com"
+        "/.gitconfig": "[user]\nname = John\nemail = john@example.com",
     ]
     var directories: Set<String> = ["/", "/Desktop", "/Documents", "/Downloads", "/Pictures", "/Projects", "/Projects/ghostty-config", "/Projects/ghostty-config/src", "/Programs"]
     static let commands = ["cat", "cd", "clear", "date", "echo", "git", "grep", "help", "hostname", "ls", "mkdir", "pwd", "rm", "touch", "uname", "whoami"]
@@ -43,6 +44,7 @@ final class ConfigSandbox: ObservableObject {
         catch { output(error.localizedDescription, 1) }
         if lines.count > 2000 { lines.removeFirst(lines.count - 2000) }
     }
+
     func output(_ text: String, _ color: Int? = nil) { lines.append(.init(text: text, palette: color)) }
     func path(_ input: String) -> String {
         let expanded = input == "~" ? "/" : input.hasPrefix("~/") ? String(input.dropFirst()) : input
@@ -54,10 +56,12 @@ final class ConfigSandbox: ObservableObject {
         }
         return "/" + parts.joined(separator: "/")
     }
+
     func historyMove(_ delta: Int) {
         historyIndex = min(history.count, max(0, historyIndex + delta))
         input = historyIndex < history.count ? history[historyIndex] : ""
     }
+
     func complete() {
         let parts = input.components(separatedBy: " ")
         let token = parts.last ?? ""
@@ -74,6 +78,7 @@ final class ConfigSandbox: ObservableObject {
         if candidates.count == 1 { input = (parts.dropLast() + [candidates[0]]).joined(separator: " ") }
         else if !candidates.isEmpty { output(candidates.joined(separator: "   "), 4) }
     }
+
     @discardableResult func execute(_ args: [String]) -> Bool {
         guard let command = args.first else { return true }
         let values = Array(args.dropFirst())
@@ -101,7 +106,7 @@ final class ConfigSandbox: ObservableObject {
             let entries = (Array(files.keys) + Array(directories)).filter { $0.hasPrefix(prefix) && $0 != target && !$0.dropFirst(prefix.count).contains("/") }.sorted()
             for entry in entries {
                 let name = String(entry.dropFirst(prefix.count))
-                if name.hasPrefix(".") && !values.contains(where: { $0.contains("a") && $0.hasPrefix("-") }) { continue }
+                if name.hasPrefix("."), !values.contains(where: { $0.contains("a") && $0.hasPrefix("-") }) { continue }
                 let isDir = directories.contains(entry)
                 output((values.contains(where: { $0.hasPrefix("-") && $0.contains("l") }) ? (isDir ? "drwxr-xr-x  tamio  " : "-rw-r--r--  tamio  ") : "") + name + (isDir ? "/" : ""), isDir ? 4 : nil)
             }
@@ -124,11 +129,11 @@ final class ConfigSandbox: ObservableObject {
             for operand in operands {
                 let next = path(operand)
                 let parent = String(next.prefix(upTo: next.lastIndex(of: "/")!)); let parentPath = parent.isEmpty ? "/" : parent
-                if command == "mkdir" && values.contains("-p") {
+                if command == "mkdir", values.contains("-p") {
                     var partial = ""; for component in next.split(separator: "/") { partial += "/" + component; directories.insert(partial) }
                 } else {
                     guard directories.contains(parentPath) else { return fail("parent directory does not exist") }
-                    if command == "mkdir" { guard files[next] == nil && !directories.contains(next) else { return fail("file exists") }; directories.insert(next) }
+                    if command == "mkdir" { guard files[next] == nil, !directories.contains(next) else { return fail("file exists") }; directories.insert(next) }
                     else { if files[next] == nil { files[next] = "" } }
                 }
             }
@@ -140,7 +145,7 @@ final class ConfigSandbox: ObservableObject {
                     guard target != "/", values.contains(where: { $0.hasPrefix("-") && $0.contains("r") }) else { return fail("directory requires -r") }
                     directories = directories.filter { $0 != target && !$0.hasPrefix(target + "/") }
                     files = files.filter { !$0.key.hasPrefix(target + "/") }
-                } else if files.removeValue(forKey: target) == nil && !values.contains("-f") { return fail("no such file") }
+                } else if files.removeValue(forKey: target) == nil, !values.contains("-f") { return fail("no such file") }
             }
         case "git":
             switch operands.first {
@@ -156,6 +161,7 @@ final class ConfigSandbox: ObservableObject {
         }
         return true
     }
+
     static func tokenize(_ source: String) throws -> [[String]] {
         var commands: [[String]] = []; var args: [String] = []; var token = ""; var quote: Character?; var escaped = false; var active = false
         let chars = Array(source); var index = 0
@@ -163,10 +169,10 @@ final class ConfigSandbox: ObservableObject {
         while index < chars.count {
             let c = chars[index]
             if escaped { token.append(c); active = true; escaped = false }
-            else if c == "\\" && quote != "'" { escaped = true; active = true }
+            else if c == "\\", quote != "'" { escaped = true; active = true }
             else if let q = quote { if c == q { quote = nil } else { token.append(c) } }
             else if c == "\"" || c == "'" { quote = c; active = true }
-            else if c == "&" && index + 1 < chars.count && chars[index + 1] == "&" { flush(); commands.append(args); args = []; index += 1 }
+            else if c == "&", index + 1 < chars.count, chars[index + 1] == "&" { flush(); commands.append(args); args = []; index += 1 }
             else if c.isWhitespace { flush() }
             else { token.append(c); active = true }
             index += 1
@@ -191,16 +197,18 @@ final class ConfigSandbox: ObservableObject {
             field.delegate = context.coordinator; field.isBordered = false; field.drawsBackground = false; field.focusRingType = .none
             return field
         }
+
         func updateNSView(_ field: NSTextField, context: Context) {
             context.coordinator.owner = self
             if field.stringValue != shell.input { field.stringValue = shell.input }
             field.textColor = NSColor(color); field.font = font
         }
+
         final class Coordinator: NSObject, NSTextFieldDelegate {
             var owner: ConfigCommandInput
             init(_ owner: ConfigCommandInput) { self.owner = owner }
             func controlTextDidChange(_ obj: Notification) { if let field = obj.object as? NSTextField { owner.shell.input = field.stringValue } }
-            func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+            func control(_: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
                 switch NSStringFromSelector(command) {
                 case "insertNewline:": owner.shell.submit()
                 case "moveUp:": owner.shell.historyMove(-1)
@@ -256,11 +264,13 @@ final class ConfigSandbox: ObservableObject {
             }
             return field
         }
+
         func updateUIView(_ field: Field, context: Context) {
             context.coordinator.owner = self
             if field.text != shell.input { field.text = shell.input }
             field.textColor = UIColor(color); field.font = font
         }
+
         final class Coordinator: NSObject, UITextFieldDelegate {
             var owner: ConfigCommandInput
             init(_ owner: ConfigCommandInput) { self.owner = owner }
@@ -271,6 +281,7 @@ final class ConfigSandbox: ObservableObject {
                 field.text = owner.shell.input
                 return false
             }
+
             func handle(_ key: UIKey, in field: UITextField) -> Bool {
                 switch key.keyCode {
                 case .keyboardUpArrow: owner.shell.historyMove(-1)

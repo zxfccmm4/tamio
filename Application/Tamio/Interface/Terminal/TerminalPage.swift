@@ -27,7 +27,7 @@ struct TerminalPage: View {
     @Environment(\.isActivePage) private var isActive
     /// The snippets panel beside the terminal, shown or hidden for every terminal.
     @AppStorage(TerminalSnippetPanel.shownKey) private var snippetsShown = false
-    @AppStorage(MacTerminalAIPanel.widthStorageKey) private var aiPanelWidth: Double = Double(MacTerminalAIPanel.defaultWidth)
+    @AppStorage(MacTerminalAIPanel.widthStorageKey) private var aiPanelWidth: Double = .init(MacTerminalAIPanel.defaultWidth)
     @State private var aiPanelShown = false
     @State private var aiPanelExpanded = false
     @State private var pageWidth: CGFloat = 1100
@@ -101,7 +101,7 @@ struct TerminalPage: View {
             }
             .frame(minWidth: 260, maxWidth: .infinity)
 
-            if aiPanelShown && !isAIPoppedOutHere {
+            if aiPanelShown, !isAIPoppedOutHere {
                 MacPanelResizeHandle(
                     width: $aiPanelWidth,
                     minWidth: MacTerminalAIPanel.minWidth,
@@ -311,7 +311,7 @@ private struct TerminalLiveAIBannerHost: View {
 
     private var activeOperation: AssistantActivitySummary.SSHOperation? {
         let session = assistant.activeSession
-        if session.approvalGate.hasPendingRequest && (aiPanelShown || isAIPoppedOutHere) {
+        if session.approvalGate.hasPendingRequest, aiPanelShown || isAIPoppedOutHere {
             return nil
         }
         guard isActive, let op = session.activeSSHOperation else { return nil }
@@ -345,10 +345,10 @@ private struct TerminalLiveAIBanner: View {
     @State private var pulse = false
 
     var body: some View {
-        let bannerBackground: Color = Color.accentColor.opacity(0.12)
+        let bannerBackground = Color.accentColor.opacity(0.12)
         return HStack(alignment: .top, spacing: 8) {
             ZStack {
-                if !reduceMotion && scenePhase == .active {
+                if !reduceMotion, scenePhase == .active {
                     Circle()
                         .fill(Color.accentColor.opacity(0.32))
                         .frame(width: 14, height: 14)

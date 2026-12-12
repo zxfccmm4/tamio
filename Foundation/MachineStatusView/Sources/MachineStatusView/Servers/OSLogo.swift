@@ -60,9 +60,8 @@ public struct OSLogoView: View {
 }
 
 extension OSLogo {
-
     #if canImport(AppKit)
-        nonisolated(unsafe) private static var images: [String: NSImage] = [:]
+        private nonisolated(unsafe) static var images: [String: NSImage] = [:]
 
         @MainActor static func image(_ asset: String) -> Image {
             if let image = images[asset] { return Image(nsImage: image) }
@@ -72,7 +71,7 @@ extension OSLogo {
             return Image(nsImage: image)
         }
     #else
-        nonisolated(unsafe) private static var images: [String: UIImage] = [:]
+        private nonisolated(unsafe) static var images: [String: UIImage] = [:]
 
         @MainActor static func image(_ asset: String) -> Image {
             if let image = images[asset] { return Image(uiImage: image) }

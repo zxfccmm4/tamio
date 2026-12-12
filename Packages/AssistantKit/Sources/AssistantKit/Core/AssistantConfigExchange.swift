@@ -18,11 +18,11 @@ public nonisolated enum AssistantConfigExchangeError: LocalizedError, Equatable,
     public var errorDescription: String? {
         switch self {
         case .invalidUTF8:
-            return String(localized: "Configuration text is not valid UTF-8.", bundle: .module)
+            String(localized: "Configuration text is not valid UTF-8.", bundle: .module)
         case let .unsupportedSchemaVersion(version):
-            return String(localized: "Unsupported configuration format version (\(version)).", bundle: .module)
+            String(localized: "Unsupported configuration format version (\(version)).", bundle: .module)
         case let .decodingFailed(reason):
-            return String(localized: "Could not parse configuration bundle: \(reason)", bundle: .module)
+            String(localized: "Could not parse configuration bundle: \(reason)", bundle: .module)
         }
     }
 }
@@ -97,16 +97,16 @@ public nonisolated struct AssistantConfigExchangeBundle: Codable, Equatable, Sen
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let version = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? Self.currentSchemaVersion
-        guard version <= Self.currentSchemaVersion else {
+        guard (1 ... Self.currentSchemaVersion).contains(version) else {
             throw AssistantConfigExchangeError.unsupportedSchemaVersion(version)
         }
-        self.schemaVersion = version
-        self.exportedAt = try c.decodeIfPresent(Date.self, forKey: .exportedAt) ?? Date()
-        self.includesSecrets = try c.decodeIfPresent(Bool.self, forKey: .includesSecrets) ?? false
-        self.providers = try c.decodeIfPresent([AIProviderConfig].self, forKey: .providers) ?? []
-        self.providerAPIKeys = try c.decodeIfPresent([String: String].self, forKey: .providerAPIKeys) ?? [:]
-        self.mcpServers = try c.decodeIfPresent([AssistantMCPServerConfig].self, forKey: .mcpServers) ?? []
-        self.templates = try c.decodeIfPresent([AssistantChatTemplate].self, forKey: .templates) ?? []
+        schemaVersion = version
+        exportedAt = try c.decodeIfPresent(Date.self, forKey: .exportedAt) ?? Date()
+        includesSecrets = try c.decodeIfPresent(Bool.self, forKey: .includesSecrets) ?? false
+        providers = try c.decodeIfPresent([AIProviderConfig].self, forKey: .providers) ?? []
+        providerAPIKeys = try c.decodeIfPresent([String: String].self, forKey: .providerAPIKeys) ?? [:]
+        mcpServers = try c.decodeIfPresent([AssistantMCPServerConfig].self, forKey: .mcpServers) ?? []
+        templates = try c.decodeIfPresent([AssistantChatTemplate].self, forKey: .templates) ?? []
     }
 
     /// Returns a copy guaranteed to contain zero API keys and zero sensitive HTTP headers.
@@ -161,9 +161,6 @@ public nonisolated struct AssistantConfigExchangeBundle: Codable, Equatable, Sen
     }
 
     public static func decodeJSONString(_ text: String) throws -> AssistantConfigExchangeBundle {
-        guard let data = text.trimmingCharacters(in: .whitespacesAndNewlines).data(using: .utf8) else {
-            throw AssistantConfigExchangeError.invalidUTF8
-        }
-        return try decodeJSON(data)
+        try decodeJSON(Data(text.utf8))
     }
 }

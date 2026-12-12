@@ -13,28 +13,17 @@
 //
 
 import AppKit
-import CryptoKit
 import SwiftUI
 import TamioDesign
+import TamioModule
 
 @MainActor
 final class UpdateCenter: ObservableObject {
     static let shared = UpdateCenter()
 
-    static let repository = "zxfccmm4/tamio"
+    static let repository = GitHubReleaseUpdater.defaultRepository
 
-    struct ReleaseInfo: Equatable, Sendable {
-        let version: String
-        let tagName: String
-        let title: String
-        let notes: String
-        let htmlURL: URL
-        let downloadURL: URL
-        let assetName: String
-        let assetSize: Int64
-        let sha256: String?
-        let publishedAt: Date?
-    }
+    typealias ReleaseInfo = GitHubReleaseInfo
 
     enum InstallStage: Equatable, Sendable {
         case verifying
@@ -43,9 +32,9 @@ final class UpdateCenter: ObservableObject {
         var title: String {
             switch self {
             case .verifying:
-                return String(localized: "Verifying checksum…")
+                String(localized: "Verifying checksum…")
             case .extracting:
-                return String(localized: "Extracting Tamio.app from disk image…")
+                String(localized: "Extracting Tamio.app from disk image…")
             }
         }
     }
@@ -114,9 +103,9 @@ final class UpdateCenter: ObservableObject {
     private var started = false
 
     private init() {
-        self.automaticallyChecksForUpdates = UserDefaults.standard.object(forKey: Self.autoCheckKey) as? Bool ?? true
-        self.automaticallyDownloadsUpdates = UserDefaults.standard.object(forKey: Self.autoDownloadKey) as? Bool ?? false
-        self.lastUpdateCheck = UserDefaults.standard.object(forKey: Self.lastCheckKey) as? Date
+        automaticallyChecksForUpdates = UserDefaults.standard.object(forKey: Self.autoCheckKey) as? Bool ?? true
+        automaticallyDownloadsUpdates = UserDefaults.standard.object(forKey: Self.autoDownloadKey) as? Bool ?? false
+        lastUpdateCheck = UserDefaults.standard.object(forKey: Self.lastCheckKey) as? Date
     }
 
     func start() {
@@ -144,10 +133,10 @@ final class UpdateCenter: ObservableObject {
             try? await Task.sleep(for: .seconds(8))
             while !Task.isCancelled {
                 guard let self else { return }
-                if self.automaticallyChecksForUpdates {
-                    let stale = self.lastUpdateCheck.map { Date().timeIntervalSince($0) >= 6 * 3600 } ?? true
+                if automaticallyChecksForUpdates {
+                    let stale = lastUpdateCheck.map { Date().timeIntervalSince($0) >= 6 * 3600 } ?? true
                     if stale {
-                        await self.performCheck(userInitiated: false)
+                        await performCheck(userInitiated: false)
                     }
                 }
                 try? await Task.sleep(for: .seconds(24 * 3600))
@@ -221,9 +210,9 @@ final class UpdateCenter: ObservableObject {
 
     static var debugFeed: String? {
         #if DEBUG
-            return ProcessInfo.processInfo.environment["TAMIO_UPDATE_FEED"]
+            ProcessInfo.processInfo.environment["TAMIO_UPDATE_FEED"]
         #else
-            return nil
+            nil
         #endif
     }
 
@@ -340,27 +329,11 @@ final class UpdateCenter: ObservableObject {
     // MARK: - Semver Comparison
 
     nonisolated static func normalizedVersion(_ raw: String) -> String {
-        var cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleaned.lowercased().hasPrefix("v") {
-            cleaned.removeFirst()
-        }
-        if let dash = cleaned.firstIndex(of: "-") {
-            cleaned = String(cleaned[..<dash])
-        }
-        return cleaned
+        GitHubReleaseUpdater.normalizedVersion(raw)
     }
 
     nonisolated static func compareVersions(_ lhs: String, _ rhs: String) -> ComparisonResult {
-        let leftParts = normalizedVersion(lhs).split(separator: ".").map { Int($0) ?? 0 }
-        let rightParts = normalizedVersion(rhs).split(separator: ".").map { Int($0) ?? 0 }
-        let count = max(leftParts.count, rightParts.count)
-        for i in 0 ..< count {
-            let l = i < leftParts.count ? leftParts[i] : 0
-            let r = i < rightParts.count ? rightParts[i] : 0
-            if l < r { return .orderedAscending }
-            if l > r { return .orderedDescending }
-        }
-        return .orderedSame
+        GitHubReleaseUpdater.compareVersions(lhs, rhs)
     }
 
     // MARK: - Check Implementation
@@ -444,7 +417,7 @@ final class UpdateCenter: ObservableObject {
             }
             state = .available(release)
 
-            if !userInitiated && automaticallyDownloadsUpdates {
+            if !userInitiated, automaticallyDownloadsUpdates {
                 await performDownloadAndStage(release)
             }
         } catch is CancellationError {
@@ -467,15 +440,14 @@ final class UpdateCenter: ObservableObject {
 
         do {
             try FileManager.default.createDirectory(at: updatesDir, withIntermediateDirectories: true)
-            let downloader = UpdateDownloadSession()
+            let downloader = UpdateDownloadSession(tempFileExtension: "dmg", errorDomain: "UpdateCenter")
             activeDownloader = downloader
             let downloadedTempURL = try await downloader.download(from: release.downloadURL) { [weak self] received, total, speed in
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    guard case .downloading = self.state else { return }
+                    guard let self, case .downloading = state else { return }
                     let expected = total > 0 ? total : release.assetSize
                     let progress = expected > 0 ? min(1.0, Double(received) / Double(expected)) : 0
-                    self.state = .downloading(
+                    state = .downloading(
                         release,
                         progress: progress,
                         received: received,
@@ -530,56 +502,11 @@ final class UpdateCenter: ObservableObject {
     }
 
     private nonisolated static func parseGitHubError(data: Data) -> String? {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return obj["message"] as? String
+        GitHubReleaseUpdater.parseError(data: data)
     }
 
     private nonisolated static func parseGitHubRelease(data: Data) -> ReleaseInfo? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let tagName = json["tag_name"] as? String,
-              let htmlStr = json["html_url"] as? String,
-              let htmlURL = URL(string: htmlStr),
-              let assets = json["assets"] as? [[String: Any]]
-        else { return nil }
-
-        let dmgAssets = assets.filter { asset in
-            guard let name = asset["name"] as? String else { return false }
-            return name.lowercased().hasSuffix(".dmg")
-        }
-        let chosen = dmgAssets.first { ($0["name"] as? String ?? "").localizedCaseInsensitiveContains("macos") } ?? dmgAssets.first
-        guard let chosen,
-              let assetName = chosen["name"] as? String,
-              let dlStr = chosen["browser_download_url"] as? String,
-              let dlURL = URL(string: dlStr)
-        else { return nil }
-
-        let size = (chosen["size"] as? NSNumber)?.int64Value ?? 0
-        let rawDigest = chosen["digest"] as? String
-        let sha256: String? = {
-            guard let rawDigest, rawDigest.lowercased().hasPrefix("sha256:") else { return nil }
-            return String(rawDigest.dropFirst(7))
-        }()
-
-        let publishedAt: Date? = {
-            guard let str = json["published_at"] as? String else { return nil }
-            return ISO8601DateFormatter().date(from: str)
-        }()
-
-        let title = (json["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Tamio \(tagName)"
-        let notes = (json["body"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-
-        return ReleaseInfo(
-            version: normalizedVersion(tagName),
-            tagName: tagName,
-            title: title,
-            notes: notes,
-            htmlURL: htmlURL,
-            downloadURL: dlURL,
-            assetName: assetName,
-            assetSize: size,
-            sha256: sha256,
-            publishedAt: publishedAt
-        )
+        GitHubReleaseUpdater.parseRelease(data: data, assetExtension: ".dmg", preferredNameKeywords: ["macos"])
     }
 
     private nonisolated static func updatesCacheDirectory() -> URL {
@@ -589,15 +516,7 @@ final class UpdateCenter: ObservableObject {
     }
 
     private nonisolated static func sha256Hex(of fileURL: URL) throws -> String {
-        let handle = try FileHandle(forReadingFrom: fileURL)
-        defer { try? handle.close() }
-        var hasher = SHA256()
-        while true {
-            let chunk = try handle.read(upToCount: 1_048_576)
-            guard let chunk, !chunk.isEmpty else { break }
-            hasher.update(data: chunk)
-        }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        try GitHubReleaseUpdater.sha256Hex(of: fileURL)
     }
 
     private nonisolated static func extractAppFromDMG(dmgURL: URL, stagedAppURL: URL) throws {
@@ -843,120 +762,6 @@ final class UpdateCenter: ObservableObject {
     }
 }
 
-// MARK: - Streaming Download Session
-
-private final class UpdateDownloadSession: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<URL, Error>?
-    private var onProgress: (@Sendable (Int64, Int64, Double) -> Void)?
-    private var session: URLSession?
-    private var task: URLSessionDownloadTask?
-    private var lastSampleTime: CFAbsoluteTime = 0
-    private var lastSampleBytes: Int64 = 0
-    private var smoothedSpeed: Double = 0
-
-    func download(
-        from url: URL,
-        onProgress: @escaping @Sendable (Int64, Int64, Double) -> Void
-    ) async throws -> URL {
-        try await withCheckedThrowingContinuation { cont in
-            lock.lock()
-            self.continuation = cont
-            self.onProgress = onProgress
-            self.lastSampleTime = CFAbsoluteTimeGetCurrent()
-            self.lastSampleBytes = 0
-            self.smoothedSpeed = 0
-            let config = URLSessionConfiguration.default
-            config.timeoutIntervalForRequest = 30
-            config.timeoutIntervalForResource = 600
-            let sess = URLSession(configuration: config, delegate: self, delegateQueue: nil)
-            self.session = sess
-            let dlTask = sess.downloadTask(with: url)
-            self.task = dlTask
-            lock.unlock()
-            dlTask.resume()
-        }
-    }
-
-    func cancel() {
-        lock.lock()
-        let dlTask = task
-        let cont = continuation
-        continuation = nil
-        let sess = session
-        session = nil
-        lock.unlock()
-        dlTask?.cancel()
-        sess?.invalidateAndCancel()
-        cont?.resume(throwing: CancellationError())
-    }
-
-    func urlSession(
-        _: URLSession,
-        downloadTask _: URLSessionDownloadTask,
-        didWriteData _: Int64,
-        totalBytesWritten: Int64,
-        totalBytesExpectedToWrite: Int64
-    ) {
-        let now = CFAbsoluteTimeGetCurrent()
-        lock.lock()
-        let dt = now - lastSampleTime
-        let isComplete = totalBytesExpectedToWrite > 0 && totalBytesWritten >= totalBytesExpectedToWrite
-        guard isComplete || dt >= 0.08 else {
-            lock.unlock()
-            return
-        }
-        if dt > 0 {
-            let instant = Double(max(0, totalBytesWritten - lastSampleBytes)) / dt
-            smoothedSpeed = smoothedSpeed == 0 ? instant : (smoothedSpeed * 0.65 + instant * 0.35)
-        }
-        lastSampleTime = now
-        lastSampleBytes = totalBytesWritten
-        let speed = smoothedSpeed
-        let handler = onProgress
-        lock.unlock()
-        handler?(totalBytesWritten, totalBytesExpectedToWrite, speed)
-    }
-
-    func urlSession(_: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        if let http = downloadTask.response as? HTTPURLResponse,
-           !(200 ..< 300).contains(http.statusCode)
-        {
-            let err = NSError(domain: "UpdateCenter", code: http.statusCode, userInfo: [
-                NSLocalizedDescriptionKey: String(localized: "Download failed with HTTP \(http.statusCode)."),
-            ])
-            finish(with: .failure(err))
-            return
-        }
-
-        let tempCopy = FileManager.default.temporaryDirectory.appendingPathComponent("tamio-dl-\(UUID().uuidString).dmg")
-        do {
-            try FileManager.default.copyItem(at: location, to: tempCopy)
-            finish(with: .success(tempCopy))
-        } catch {
-            finish(with: .failure(error))
-        }
-    }
-
-    func urlSession(_: URLSession, task _: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error {
-            finish(with: .failure(error))
-        }
-    }
-
-    private func finish(with result: Result<URL, Error>) {
-        lock.lock()
-        let cont = continuation
-        continuation = nil
-        let sess = session
-        session = nil
-        task = nil
-        lock.unlock()
-        sess?.finishTasksAndInvalidate()
-        cont?.resume(with: result)
-    }
-}
-
 // MARK: - Sidebar Notice
 
 /// "New version available" pill above Settings, reflecting live download / ready states.
@@ -966,42 +771,42 @@ struct UpdateNotice: View {
     private var iconName: String {
         switch center.state {
         case .readyToRelaunch:
-            return "checkmark.circle.fill"
+            "checkmark.circle.fill"
         default:
-            return "arrow.down.circle.fill"
+            "arrow.down.circle.fill"
         }
     }
 
     private var accentColor: Color {
         switch center.state {
         case .readyToRelaunch:
-            return .rxSuccess
+            .rxSuccess
         default:
-            return .rxAccent
+            .rxAccent
         }
     }
 
     private var fillColor: Color {
         switch center.state {
         case .readyToRelaunch:
-            return .rxSuccessHalo
+            .rxSuccessHalo
         default:
-            return .rxAccentFill
+            .rxAccentFill
         }
     }
 
     private var headline: LocalizedStringKey {
         switch center.state {
         case .downloading:
-            return "Downloading update…"
+            "Downloading update…"
         case .installing:
-            return "Preparing update…"
+            "Preparing update…"
         case .readyToRelaunch:
-            return "Ready to restart"
+            "Ready to restart"
         case .relaunching:
-            return "Restarting…"
+            "Restarting…"
         default:
-            return "New version available"
+            "New version available"
         }
     }
 
@@ -1080,14 +885,14 @@ struct MacUpdateSheet: View {
 
     private var stateAnimationKey: String {
         switch center.state {
-        case .idle, .checking: return "checking"
-        case .upToDate: return "upToDate"
-        case let .available(r): return "available-\(r.tagName)"
-        case let .downloading(r, _, _, _, _): return "downloading-\(r.tagName)"
-        case let .installing(r, stage): return "installing-\(r.tagName)-\(stage)"
-        case let .readyToRelaunch(r, _): return "ready-\(r.tagName)"
-        case let .relaunching(r): return "relaunching-\(r.tagName)"
-        case .failed: return "failed"
+        case .idle, .checking: "checking"
+        case .upToDate: "upToDate"
+        case let .available(r): "available-\(r.tagName)"
+        case let .downloading(r, _, _, _, _): "downloading-\(r.tagName)"
+        case let .installing(r, stage): "installing-\(r.tagName)-\(stage)"
+        case let .readyToRelaunch(r, _): "ready-\(r.tagName)"
+        case let .relaunching(r): "relaunching-\(r.tagName)"
+        case .failed: "failed"
         }
     }
 
@@ -1242,23 +1047,23 @@ struct MacUpdateSheet: View {
         let tint: Color
 
         init(label: LocalizedStringKey, symbol: String, tint: Color) {
-            self.text = .localized(label)
+            text = .localized(label)
             self.symbol = symbol
             self.tint = tint
         }
 
         init(verbatim: String, symbol: String, tint: Color) {
-            self.text = .verbatim(verbatim)
+            text = .verbatim(verbatim)
             self.symbol = symbol
             self.tint = tint
         }
     }
 
-    private func releaseView<Status: View>(
+    private func releaseView(
         _ release: UpdateCenter.ReleaseInfo,
         badge: StatusBadge,
         hasStatus: Bool,
-        @ViewBuilder status: () -> Status
+        @ViewBuilder status: () -> some View
     ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             releaseHeader(release, badge: badge)
@@ -1428,11 +1233,11 @@ struct MacUpdateSheet: View {
         )
     }
 
-    private func statusCard<Body: View>(
+    private func statusCard(
         tint: Color,
         activeStep: Int,
         isRelaunchReady: Bool,
-        @ViewBuilder content: () -> Body
+        @ViewBuilder content: () -> some View
     ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             UpdatePipelineStepper(activeStep: activeStep, isRelaunchReady: isRelaunchReady)
@@ -2048,7 +1853,7 @@ private enum ReleaseNotesParser {
         let rest = line.dropFirst(leadingSpaces.count)
         guard rest.count >= 2,
               let first = rest.first,
-              (first == "-" || first == "*" || first == "+"),
+              first == "-" || first == "*" || first == "+",
               rest.dropFirst().first == " "
         else { return nil }
         let text = rest.dropFirst(2).trimmingCharacters(in: .whitespaces)

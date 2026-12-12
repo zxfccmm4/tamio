@@ -9,10 +9,12 @@ import SwiftUI
 
 #if os(iOS) || os(tvOS)
     import UIKit
-    internal typealias PlatformColor = UIColor
+
+    typealias PlatformColor = UIColor
 #elseif os(macOS)
     import AppKit
-    internal typealias PlatformColor = NSColor
+
+    typealias PlatformColor = NSColor
 #else
 //    fatalError("platform not supported")
 #endif
@@ -33,9 +35,9 @@ public struct SymbolPicker: View {
 
     private static var gridDimension: CGFloat {
         #if os(iOS) || os(tvOS)
-            return 64
+            64
         #elseif os(macOS)
-            return 30
+            30
         #else
             fatalError("platform not supported")
         #endif
@@ -43,9 +45,9 @@ public struct SymbolPicker: View {
 
     private static var symbolSize: CGFloat {
         #if os(iOS) || os(tvOS)
-            return 24
+            24
         #elseif os(macOS)
-            return 14
+            14
         #else
             fatalError("platform not supported")
         #endif
@@ -53,9 +55,9 @@ public struct SymbolPicker: View {
 
     private static var symbolCornerRadius: CGFloat {
         #if os(iOS) || os(tvOS)
-            return 8
+            8
         #elseif os(macOS)
-            return 4
+            4
         #else
             fatalError("platform not supported")
         #endif
@@ -75,7 +77,6 @@ public struct SymbolPicker: View {
 
     // MARK: - View Components
 
-    @ViewBuilder
     private var searchableSymbolGrid: some View {
         #if os(iOS) || os(tvOS)
             // Minimum deployment is iOS 15, so .searchable is always available.
@@ -94,7 +95,7 @@ public struct SymbolPicker: View {
         #endif
     }
 
-    internal func dynamicColor(light: PlatformColor, dark: PlatformColor) -> Color {
+    func dynamicColor(light: PlatformColor, dark: PlatformColor) -> Color {
         #if os(iOS) || os(tvOS)
             let color = PlatformColor { $0.userInterfaceStyle == .dark ? dark : light }
             if #available(iOS 15.0, *) {

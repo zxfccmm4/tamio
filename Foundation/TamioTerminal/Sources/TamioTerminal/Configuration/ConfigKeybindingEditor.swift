@@ -1,5 +1,5 @@
-import TamioDesign
 import SwiftUI
+import TamioDesign
 #if os(macOS)
     import AppKit
 #endif
@@ -48,7 +48,7 @@ enum KeybindingNames {
             return String(format: format, subkey)
         }
         if name.unicodeScalars.count == 1 { return name.uppercased() }
-        let english = name.split(separator: "_").map { $0.capitalized }.joined(separator: " ")
+        let english = name.split(separator: "_").map(\.capitalized).joined(separator: " ")
         return ConfigLayout.tr("keybinding.key.\(name)", default: english, bundle: bundle)
     }
 
@@ -96,7 +96,7 @@ enum KeybindingNames {
     ]
 
     static func action(_ name: String, bundle: Bundle = .module) -> String {
-        let english = titles[name] ?? name.split(separator: "_").map { $0.capitalized }.joined(separator: " ")
+        let english = titles[name] ?? name.split(separator: "_").map(\.capitalized).joined(separator: " ")
         return ConfigLayout.tr("keybinding.action.\(name)", default: english, bundle: bundle)
     }
 
@@ -546,7 +546,8 @@ struct ConfigKeybindingBuilder: View {
                 }
             default:
                 RXField(definition.type == "text" ? ConfigLayout.tr("keybinding.field.text_to_type", default: "Text to type") : ConfigLayout.tr("keybinding.field.sequence", default: "Sequence"),
-                        help: definition.type == "text" ? "\(ConfigLayout.tr("keybinding.help.escapes_allowed", default: "Escapes such as \\n and \\x1b are allowed."))" : nil) {
+                        help: definition.type == "text" ? "\(ConfigLayout.tr("keybinding.help.escapes_allowed", default: "Escapes such as \\n and \\x1b are allowed."))" : nil)
+                {
                     TextField(definition.type == "text" ? ConfigLayout.tr("keybinding.placeholder.text", default: "Text") : ConfigLayout.tr("keybinding.placeholder.sequence", default: "Sequence"), text: argument)
                         .textFieldStyle(.rxMono)
                 }
@@ -638,7 +639,7 @@ struct ConfigKeybindingBuilder: View {
             var armed = false
             override var canBecomeFirstResponder: Bool { true }
 
-            override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            override func pressesBegan(_ presses: Set<UIPress>, with _: UIPressesEvent?) {
                 for press in presses {
                     if let key = press.key, let step = KeyRecorder.step(for: key) {
                         record?(step)

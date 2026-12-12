@@ -111,7 +111,7 @@ public nonisolated struct RemoteLLMClient: Sendable {
     /// Default streaming request timeout (15 minutes) to accommodate long reasoning turns.
     public static let defaultStreamingTimeout: TimeInterval = 15 * 60
 
-    public static func makeStreamingSession(timeoutInterval: TimeInterval = defaultStreamingTimeout) -> URLSession {
+    private static func buildStreamingSession(timeoutInterval: TimeInterval) -> URLSession {
         let clamped = max(30, timeoutInterval)
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = clamped
@@ -120,10 +120,49 @@ public nonisolated struct RemoteLLMClient: Sendable {
         config.allowsExpensiveNetworkAccess = true
         config.allowsConstrainedNetworkAccess = true
         config.httpShouldUsePipelining = false
+        config.urlCache = nil
         return URLSession(configuration: config)
     }
 
-    public static let streamingSession: URLSession = makeStreamingSession()
+    public static func makeStreamingSession(timeoutInterval: TimeInterval = defaultStreamingTimeout) -> URLSession {
+        let clamped = max(30, timeoutInterval)
+        if clamped == defaultStreamingTimeout {
+            return streamingSession
+        }
+        return buildStreamingSession(timeoutInterval: clamped)
+    }
+
+    public static let streamingSession: URLSession = buildStreamingSession(timeoutInterval: defaultStreamingTimeout)
+
+    /// Small bounded cache reusing Base64 encodings of COW-shared attachment `Data` across
+    /// multi-round tool calls and retries (exact `Data == Data` hits pointer identity in O(1)).
+    private final class Base64EncodingCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entries: [(data: Data, encoded: String)] = []
+        private let maxEntries = 8
+
+        func base64String(for data: Data) -> String {
+            guard data.count >= 1024 else { return data.base64EncodedString() }
+            lock.lock()
+            for idx in entries.indices where entries[idx].data.count == data.count && entries[idx].data == data {
+                let hit = entries[idx].encoded
+                lock.unlock()
+                return hit
+            }
+            lock.unlock()
+
+            let encoded = data.base64EncodedString()
+            lock.lock()
+            if entries.count >= maxEntries {
+                entries.removeFirst()
+            }
+            entries.append((data, encoded))
+            lock.unlock()
+            return encoded
+        }
+    }
+
+    private static let base64Cache = Base64EncodingCache()
 
     private let session: URLSession
     private let requestTimeout: TimeInterval
@@ -278,7 +317,7 @@ public nonisolated struct RemoteLLMClient: Sendable {
         for turn in messages {
             switch turn {
             case let .user(text, images, audio):
-                if images.isEmpty && audio.isEmpty {
+                if images.isEmpty, audio.isEmpty {
                     wireMessages.append(["role": "user", "content": text])
                 } else {
                     var parts: [[String: Any]] = []
@@ -286,7 +325,13 @@ public nonisolated struct RemoteLLMClient: Sendable {
                         parts.append(["type": "text", "text": text])
                     }
                     for img in images {
-                        let dataURL = "data:\(img.mimeType);base64,\(img.data.base64EncodedString())"
+                        let b64 = Self.base64Cache.base64String(for: img.data)
+                        var dataURL = ""
+                        dataURL.reserveCapacity(13 + img.mimeType.utf8.count + b64.utf8.count)
+                        dataURL.append("data:")
+                        dataURL.append(img.mimeType)
+                        dataURL.append(";base64,")
+                        dataURL.append(b64)
                         parts.append([
                             "type": "image_url",
                             "image_url": ["url": dataURL],
@@ -296,7 +341,7 @@ public nonisolated struct RemoteLLMClient: Sendable {
                         parts.append([
                             "type": "input_audio",
                             "input_audio": [
-                                "data": aud.data.base64EncodedString(),
+                                "data": Self.base64Cache.base64String(for: aud.data),
                                 "format": aud.format,
                             ],
                         ])
@@ -392,7 +437,7 @@ public nonisolated struct RemoteLLMClient: Sendable {
         for turn in messages {
             switch turn {
             case let .user(text, images, audio):
-                if images.isEmpty && audio.isEmpty {
+                if images.isEmpty, audio.isEmpty {
                     inputItems.append([
                         "type": "message",
                         "role": "user",
@@ -404,7 +449,13 @@ public nonisolated struct RemoteLLMClient: Sendable {
                         parts.append(["type": "input_text", "text": text])
                     }
                     for img in images {
-                        let dataURL = "data:\(img.mimeType);base64,\(img.data.base64EncodedString())"
+                        let b64 = Self.base64Cache.base64String(for: img.data)
+                        var dataURL = ""
+                        dataURL.reserveCapacity(13 + img.mimeType.utf8.count + b64.utf8.count)
+                        dataURL.append("data:")
+                        dataURL.append(img.mimeType)
+                        dataURL.append(";base64,")
+                        dataURL.append(b64)
                         parts.append([
                             "type": "input_image",
                             "image_url": dataURL,
@@ -414,7 +465,7 @@ public nonisolated struct RemoteLLMClient: Sendable {
                         parts.append([
                             "type": "input_audio",
                             "input_audio": [
-                                "data": aud.data.base64EncodedString(),
+                                "data": Self.base64Cache.base64String(for: aud.data),
                                 "format": aud.format,
                             ],
                         ])
@@ -503,22 +554,26 @@ public nonisolated struct RemoteLLMClient: Sendable {
             pendingToolResults.removeAll()
         }
 
+        func appendAnthropicImageBlocks(_ images: [LLMImageAttachment], into target: inout [[String: Any]]) {
+            for img in images {
+                target.append([
+                    "type": "image",
+                    "source": [
+                        "type": "base64",
+                        "media_type": img.mimeType,
+                        "data": Self.base64Cache.base64String(for: img.data),
+                    ],
+                ])
+            }
+        }
+
         for turn in messages {
             switch turn {
             case let .user(text, images, _):
                 if !pendingToolResults.isEmpty {
                     // Merge trailing user blocks (e.g. multimodal tool images) into the same
                     // `user` message as `tool_result` blocks so Anthropic strict role alternation holds.
-                    for img in images {
-                        pendingToolResults.append([
-                            "type": "image",
-                            "source": [
-                                "type": "base64",
-                                "media_type": img.mimeType,
-                                "data": img.data.base64EncodedString(),
-                            ],
-                        ])
-                    }
+                    appendAnthropicImageBlocks(images, into: &pendingToolResults)
                     if !text.isEmpty {
                         pendingToolResults.append(["type": "text", "text": text])
                     }
@@ -527,16 +582,8 @@ public nonisolated struct RemoteLLMClient: Sendable {
                     wireMessages.append(["role": "user", "content": text])
                 } else {
                     var blocks: [[String: Any]] = []
-                    for img in images {
-                        blocks.append([
-                            "type": "image",
-                            "source": [
-                                "type": "base64",
-                                "media_type": img.mimeType,
-                                "data": img.data.base64EncodedString(),
-                            ],
-                        ])
-                    }
+                    blocks.reserveCapacity(images.count + (text.isEmpty ? 0 : 1))
+                    appendAnthropicImageBlocks(images, into: &blocks)
                     if !text.isEmpty {
                         blocks.append(["type": "text", "text": text])
                     }
@@ -644,16 +691,20 @@ public nonisolated struct RemoteLLMClient: Sendable {
 
     // MARK: - Generated Image Decoding Helpers
 
-    /// Parses a `data:image/...;base64,...` URI into an `LLMImageAttachment`.
+    /// Parses a `data:image/...;base64,...` URI into an `LLMImageAttachment` without
+    /// copying or lowercasing multi-MB base64 payloads.
     public static func parseImageFromDataURL(_ raw: String) -> LLMImageAttachment? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.lowercased().hasPrefix("data:"),
-              let commaIdx = trimmed.firstIndex(of: ",")
-        else { return nil }
-        let header = String(trimmed[trimmed.index(trimmed.startIndex, offsetBy: 5) ..< commaIdx])
-        let payload = String(trimmed[trimmed.index(after: commaIdx)...])
-        guard header.lowercased().contains(";base64"),
-              let data = Data(base64Encoded: payload, options: .ignoreUnknownCharacters),
+        let utf8 = raw.utf8
+        guard let firstNonWS = utf8.firstIndex(where: { $0 != 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D }),
+              let prefixEnd = utf8.index(firstNonWS, offsetBy: 5, limitedBy: utf8.endIndex),
+              raw[firstNonWS ..< prefixEnd].lowercased() == "data:",
+              let commaIdx = utf8[prefixEnd...].firstIndex(of: 0x2C) else { return nil }
+        let header = raw[prefixEnd ..< commaIdx]
+        guard header.lowercased().contains(";base64") else { return nil }
+
+        let payloadStart = utf8.index(after: commaIdx)
+        guard payloadStart < utf8.endIndex,
+              let data = Data(base64Encoded: Data(utf8[payloadStart...]), options: .ignoreUnknownCharacters),
               !data.isEmpty
         else { return nil }
         let mime = header.split(separator: ";").first.map(String.init) ?? "image/png"
@@ -703,11 +754,10 @@ public nonisolated struct RemoteLLMClient: Sendable {
               !raw.isEmpty
         else { return nil }
         let ext = (item["output_format"] as? String)?.lowercased() ?? "png"
-        let mime: String
-        switch ext {
-        case "jpg", "jpeg": mime = "image/jpeg"
-        case "webp": mime = "image/webp"
-        default: mime = "image/png"
+        let mime = switch ext {
+        case "jpg", "jpeg": "image/jpeg"
+        case "webp": "image/webp"
+        default: "image/png"
         }
         return LLMImageAttachment(data: raw, mimeType: mime)
     }
@@ -743,12 +793,8 @@ public nonisolated struct RemoteLLMClient: Sendable {
             maxTokens: maxTokens
         )
 
-        var request = makeBaseRequest(url: url, config: config)
-        let effectiveToken = (apiKey?.isEmpty == false) ? apiKey : config.kind.defaultAuthToken
-        if let token = effectiveToken, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        var request = makeBaseRequest(url: url, config: config, apiKey: apiKey, wireFormat: .openAIChatCompletions)
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
 
         let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse else {
@@ -771,17 +817,15 @@ public nonisolated struct RemoteLLMClient: Sendable {
 
         for try await line in bytes.lines {
             try Task.checkCancellation()
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.hasPrefix("data:") else { continue }
-            let dataStr = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
-            if dataStr == "[DONE]" { break }
-            guard let data = dataStr.data(using: .utf8),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            else {
+            guard let ssePayload = Self.extractSSEDataPayload(from: line) else { continue }
+            if ssePayload == "[DONE]" { break }
+            guard let json = try? JSONSerialization.jsonObject(with: Data(ssePayload.utf8)) as? [String: Any] else {
                 continue
             }
 
-            if let streamErr = AIProviderStore.extractStructuredErrorMessage(from: json) {
+            if json["error"] != nil || json["choices"] == nil,
+               let streamErr = AIProviderStore.extractStructuredErrorMessage(from: json)
+            {
                 throw RemoteLLMError.httpError(statusCode: 500, message: streamErr)
             }
 
@@ -886,12 +930,8 @@ public nonisolated struct RemoteLLMClient: Sendable {
             maxTokens: maxTokens
         )
 
-        var request = makeBaseRequest(url: url, config: config)
-        let effectiveToken = (apiKey?.isEmpty == false) ? apiKey : config.kind.defaultAuthToken
-        if let token = effectiveToken, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        var request = makeBaseRequest(url: url, config: config, apiKey: apiKey, wireFormat: .openAIResponses)
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
 
         let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse else {
@@ -915,13 +955,9 @@ public nonisolated struct RemoteLLMClient: Sendable {
 
         for try await line in bytes.lines {
             try Task.checkCancellation()
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.hasPrefix("data:") else { continue }
-            let dataStr = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
-            if dataStr == "[DONE]" { break }
-            guard let data = dataStr.data(using: .utf8),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            else {
+            guard let ssePayload = Self.extractSSEDataPayload(from: line) else { continue }
+            if ssePayload == "[DONE]" { break }
+            guard let json = try? JSONSerialization.jsonObject(with: Data(ssePayload.utf8)) as? [String: Any] else {
                 continue
             }
 
@@ -1084,12 +1120,8 @@ public nonisolated struct RemoteLLMClient: Sendable {
             enablePromptCaching: enablePromptCaching
         )
 
-        var request = makeBaseRequest(url: url, config: config)
-        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        if let key = apiKey, !key.isEmpty {
-            request.setValue(key, forHTTPHeaderField: "x-api-key")
-        }
-        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        var request = makeBaseRequest(url: url, config: config, apiKey: apiKey, wireFormat: .anthropicMessages)
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
 
         let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse else {
@@ -1113,11 +1145,8 @@ public nonisolated struct RemoteLLMClient: Sendable {
 
         for try await line in bytes.lines {
             try Task.checkCancellation()
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.hasPrefix("data:") else { continue }
-            let dataStr = trimmed.dropFirst(5).trimmingCharacters(in: .whitespaces)
-            guard let data = dataStr.data(using: .utf8),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            guard let ssePayload = Self.extractSSEDataPayload(from: line),
+                  let json = try? JSONSerialization.jsonObject(with: Data(ssePayload.utf8)) as? [String: Any],
                   let eventType = json["type"] as? String
             else {
                 continue
@@ -1198,15 +1227,36 @@ public nonisolated struct RemoteLLMClient: Sendable {
 
     // MARK: - Helpers
 
-    private func makeBaseRequest(url: URL, config: AIProviderConfig) -> URLRequest {
+    private func makeBaseRequest(
+        url: URL,
+        config: AIProviderConfig,
+        apiKey: String?,
+        wireFormat: AIWireFormat
+    ) -> URLRequest {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = requestTimeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+
+        let trimmedKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveToken = (trimmedKey?.isEmpty == false) ? trimmedKey : config.kind.defaultAuthToken
+        switch wireFormat {
+        case .openAIChatCompletions, .openAIResponses:
+            if let token = effectiveToken, !token.isEmpty {
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            }
+        case .anthropicMessages:
+            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+            if let token = effectiveToken, !token.isEmpty {
+                request.setValue(token, forHTTPHeaderField: "x-api-key")
+            }
+        }
+
         if let ua = config.customUserAgent?.trimmingCharacters(in: .whitespacesAndNewlines), !ua.isEmpty {
             request.setValue(ua, forHTTPHeaderField: "User-Agent")
         }
+        // Apply user customHeaders last so explicit header overrides win (matching AIProviderStore.applyAuthHeaders).
         for (headerKey, headerValue) in config.customHeaders where !headerKey.trimmingCharacters(in: .whitespaces).isEmpty {
             request.setValue(headerValue, forHTTPHeaderField: headerKey)
         }
@@ -1244,11 +1294,41 @@ public nonisolated struct RemoteLLMClient: Sendable {
         return true
     }
 
+    /// Zero-copy SSE `data:` line payload extractor operating directly on UTF-8 indices.
+    private static func extractSSEDataPayload(from line: String) -> Substring? {
+        let utf8 = line.utf8
+        guard let start = utf8.firstIndex(where: { $0 != 0x20 && $0 != 0x09 }),
+              let afterPrefix = utf8.index(start, offsetBy: 5, limitedBy: utf8.endIndex),
+              utf8[start] == 0x64, // 'd'
+              utf8[utf8.index(start, offsetBy: 1)] == 0x61, // 'a'
+              utf8[utf8.index(start, offsetBy: 2)] == 0x74, // 't'
+              utf8[utf8.index(start, offsetBy: 3)] == 0x61, // 'a'
+              utf8[utf8.index(start, offsetBy: 4)] == 0x3A // ':'
+        else { return nil }
+        var payloadStart = afterPrefix
+        while payloadStart < utf8.endIndex, utf8[payloadStart] == 0x20 || utf8[payloadStart] == 0x09 {
+            utf8.formIndex(after: &payloadStart)
+        }
+        var payloadEnd = utf8.endIndex
+        while payloadEnd > payloadStart {
+            let prev = utf8.index(before: payloadEnd)
+            let b = utf8[prev]
+            if b == 0x20 || b == 0x09 || b == 0x0D {
+                payloadEnd = prev
+            } else {
+                break
+            }
+        }
+        guard payloadStart < payloadEnd else { return nil }
+        return line[payloadStart ..< payloadEnd]
+    }
+
     private func collectBody(from bytes: URLSession.AsyncBytes) async throws -> String {
         var collected = Data()
+        collected.reserveCapacity(1024)
         for try await byte in bytes {
             collected.append(byte)
-            if collected.count >= 8_192 { break }
+            if collected.count >= 8192 { break }
         }
         return String(data: collected, encoding: .utf8) ?? ""
     }

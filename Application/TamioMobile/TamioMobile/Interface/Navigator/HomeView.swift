@@ -100,10 +100,10 @@ struct HomeView: View {
         }
     }
 
-    private var arranged: (visible: [RDMachine], hiddenOfflineCount: Int) {
-        let _ = orderWatcher.revision
+    private func arrange(_ machines: [RDMachine]) -> (visible: [RDMachine], hiddenOfflineCount: Int) {
+        _ = orderWatcher.revision
         return displayStore.arrange(
-            groupFilteredMachines,
+            machines,
             sessionLookup: { live.session(for: $0) },
             liveEnabled: live.isEnabled
         )
@@ -137,11 +137,21 @@ struct HomeView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            cardsCanvas
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        let allMachines = store.machineGroup.machines
+        let currentGroups = groups
+        let groupMachines = groupFilteredMachines
+        let arrangedResult = arrange(groupMachines)
 
-            if sideBySide, let selectedMachine, store.machineGroup.machines.contains(where: { $0.id == selectedMachine }) {
+        HStack(spacing: 0) {
+            cardsCanvas(
+                allMachines: allMachines,
+                currentGroups: currentGroups,
+                groupMachines: groupMachines,
+                arranged: arrangedResult
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if sideBySide, let selectedMachine, store.machineGroup[selectedMachine].isNotPlaceholder() {
                 Divider()
                 NavigationStack {
                     ServerDetailView(machineID: selectedMachine, embedded: true)
@@ -163,10 +173,10 @@ struct HomeView: View {
                 .appleZoomDestination(sourceID: item.id, in: zoomNamespace)
         }
         .onAppear { syncOrderWatcher() }
-        .onChange(of: groups) { _, next in
+        .onChange(of: currentGroups) { _, next in
             if let groupFilter, !next.contains(groupFilter) { self.groupFilter = nil }
         }
-        .onChange(of: store.machineGroup.machines.map(\.id)) { _, ids in
+        .onChange(of: allMachines.map(\.id)) { _, ids in
             if let selectedMachine, !ids.contains(selectedMachine) {
                 self.selectedMachine = nil
             }
@@ -181,8 +191,8 @@ struct HomeView: View {
         .onChange(of: isHomeActive) { _, _ in syncOrderWatcher() }
         .sheet(isPresented: $showReorderSheet) {
             MobileHomeReorderSheet(
-                visibleMachines: arranged.visible,
-                allMachines: store.machineGroup.machines,
+                visibleMachines: arrangedResult.visible,
+                allMachines: allMachines,
                 redacted: store.machineRedacted
             )
         }
@@ -200,8 +210,13 @@ struct HomeView: View {
         #endif
     }
 
-    @ViewBuilder private var cardsCanvas: some View {
-        let allMachines = store.machineGroup.machines
+    @ViewBuilder
+    private func cardsCanvas(
+        allMachines: [RDMachine],
+        currentGroups: [String],
+        groupMachines: [RDMachine],
+        arranged: (visible: [RDMachine], hiddenOfflineCount: Int)
+    ) -> some View {
         if allMachines.isEmpty {
             ContentUnavailableView {
                 Label("No Servers Yet", systemImage: "server.rack")
@@ -214,14 +229,11 @@ struct HomeView: View {
                 .appleProminentButton()
             }
         } else {
-            let currentGroups = groups
-            let groupMachines = groupFilteredMachines
             if groupMachines.isEmpty {
                 ContentUnavailableView.search(text: search)
             } else {
-                let result = arranged
-                let machines = result.visible
-                let hiddenOfflineCount = result.hiddenOfflineCount
+                let machines = arranged.visible
+                let hiddenOfflineCount = arranged.hiddenOfflineCount
                 let dashboardSessions = groupMachines.compactMap { live.session(for: $0.id) }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -916,11 +928,11 @@ private enum CardHeaderHelper {
     static func dotState(for reading: MobileHomeCardReading) -> MobileStatusDot.State {
         switch reading.phase {
         case .connected:
-            return reading.status.hasData ? .online : .connecting
+            reading.status.hasData ? .online : .connecting
         case .connecting:
-            return .connecting
+            .connecting
         case .failed, .closed:
-            return .offline
+            .offline
         }
     }
 
@@ -2179,7 +2191,7 @@ private struct MobileServerListTableCard: View {
     }
 
     var body: some View {
-        let headerBg: Color = Color(uiColor: .tertiarySystemGroupedBackground).opacity(0.85)
+        let headerBg = Color(uiColor: .tertiarySystemGroupedBackground).opacity(0.85)
         return VStack(spacing: 0) {
             if isWide {
                 HStack(spacing: 12) {
@@ -2281,11 +2293,11 @@ private struct ServerListRowCard: View {
         .contextMenu { ServerMenuItems(machine: machine.id) }
     }
 
-    private func rowLayout<Metrics: View>(
+    private func rowLayout(
         railColor: Color,
         releaseName: String?,
         uptimeSec: Double,
-        @ViewBuilder metrics: () -> Metrics
+        @ViewBuilder metrics: () -> some View
     ) -> some View {
         HStack(alignment: .center, spacing: 10) {
             HStack(spacing: 8) {

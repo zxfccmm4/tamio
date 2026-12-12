@@ -23,6 +23,7 @@ public struct AssistantSendStopButton: View {
 
     @Environment(\.assistantTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var pulsing = false
 
     public init(
@@ -41,6 +42,10 @@ public struct AssistantSendStopButton: View {
 
     private var diameter: CGFloat { compact ? 28 : 32 }
 
+    private var shouldPulse: Bool {
+        isStreaming && !reduceMotion && scenePhase == .active
+    }
+
     public var body: some View {
         Button {
             if isStreaming {
@@ -50,18 +55,15 @@ public struct AssistantSendStopButton: View {
             }
         } label: {
             ZStack {
-                if isStreaming && !reduceMotion {
+                if shouldPulse {
                     Circle()
                         .stroke(Color.red.opacity(0.32), lineWidth: 2)
                         .frame(width: diameter + 4, height: diameter + 4)
                         .scaleEffect(pulsing ? 1.12 : 0.96)
                         .opacity(pulsing ? 0.35 : 0.9)
-                        .onAppear {
-                            withAnimation(.easeInOut(duration: 1.05).repeatForever(autoreverses: true)) {
-                                pulsing = true
-                            }
-                        }
+                        .onAppear { syncPulse() }
                         .onDisappear { pulsing = false }
+                        .onChange(of: shouldPulse) { _, _ in syncPulse() }
                 }
 
                 Circle()
@@ -92,6 +94,19 @@ public struct AssistantSendStopButton: View {
         .accessibilityLabel(isStreaming
             ? String(localized: "Stop Generating", bundle: .module)
             : String(localized: "Send", bundle: .module))
+    }
+
+    private func syncPulse() {
+        if shouldPulse {
+            guard !pulsing else { return }
+            withAnimation(.easeInOut(duration: 1.05).repeatForever(autoreverses: true)) {
+                pulsing = true
+            }
+        } else if pulsing {
+            withAnimation(.default) {
+                pulsing = false
+            }
+        }
     }
 }
 
@@ -158,43 +173,28 @@ public struct QuickSettingBarView<LeadingContent: View, ExtraAttachContent: View
         self.extraAttachContent = extraAttachContent
     }
 
-    private var mode: AssistantInteractionMode {
-        assistant.interactionMode(for: conversationID)
-    }
-
-    private var toolsOn: Bool {
-        assistant.toolsEnabled(for: conversationID) && !assistant.enabledToolGroupIDs.isEmpty
-    }
-
-    private var usageSnapshot: AssistantManager.ContextUsageSnapshot {
-        assistant.cachedContextUsage(for: conversationID)
-    }
-
-    private var usageRatio: Double {
-        guard usageSnapshot.budget > 0 else { return 0 }
-        return min(1.0, Double(usageSnapshot.usedTokens) / Double(usageSnapshot.budget))
-    }
-
-    private var pinnedCount: Int {
-        assistant.conversation(id: conversationID)?.pinnedSkillIDs.count ?? 0
-    }
-
     private var pillBackground: Color {
         Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.055)
     }
 
     public var body: some View {
+        let conv = assistant.conversation(id: conversationID)
+        let mode = conv?.effectiveMode ?? .agent
+        let convToolsEnabled = conv?.effectiveToolsEnabled ?? true
+        let toolsOn = convToolsEnabled && !assistant.enabledToolGroupIDs.isEmpty
+        let pinnedSkillIDs = conv?.pinnedSkillIDs ?? []
+
         HStack(spacing: compact ? 6 : 7) {
             attachControl
 
             if assistant.configuration.supportsAskMode || !assistant.availableToolGroups.isEmpty {
-                toolsAndModeMenu
+                toolsAndModeMenu(mode: mode, convToolsEnabled: convToolsEnabled, toolsOn: toolsOn)
             }
 
             leadingContent()
 
             if onOpenSkills != nil || !assistant.skillStore.skills.isEmpty {
-                skillsPill
+                skillsPill(pinnedSkillIDs: pinnedSkillIDs)
             }
 
             if let onTapContext {
@@ -252,7 +252,7 @@ public struct QuickSettingBarView<LeadingContent: View, ExtraAttachContent: View
 
     @ViewBuilder
     private var attachControl: some View {
-        if ExtraAttachContent.self == EmptyView.self && onPickPhotos == nil {
+        if ExtraAttachContent.self == EmptyView.self, onPickPhotos == nil {
             Button(action: onAttachFiles) {
                 Image(systemName: "plus")
                     .font(.system(size: compact ? 11.5 : 12.5, weight: .semibold))
@@ -289,7 +289,11 @@ public struct QuickSettingBarView<LeadingContent: View, ExtraAttachContent: View
         }
     }
 
-    private var toolsAndModeMenu: some View {
+    private func toolsAndModeMenu(
+        mode: AssistantInteractionMode,
+        convToolsEnabled: Bool,
+        toolsOn: Bool
+    ) -> some View {
         let activeTools = mode == .agent && toolsOn
         return Menu {
             if assistant.configuration.supportsAskMode {
@@ -316,13 +320,13 @@ public struct QuickSettingBarView<LeadingContent: View, ExtraAttachContent: View
             if mode == .agent, !assistant.availableToolGroups.isEmpty {
                 Section(String(localized: "Tools", bundle: .module)) {
                     Button {
-                        assistant.setToolsEnabled(!assistant.toolsEnabled(for: conversationID), for: conversationID)
+                        assistant.setToolsEnabled(!convToolsEnabled, for: conversationID)
                     } label: {
                         Label(
-                            assistant.toolsEnabled(for: conversationID)
+                            convToolsEnabled
                                 ? String(localized: "Disable All Tools", bundle: .module)
                                 : String(localized: "Enable Tools", bundle: .module),
-                            systemImage: assistant.toolsEnabled(for: conversationID) ? "checkmark.circle.fill" : "circle"
+                            systemImage: convToolsEnabled ? "checkmark.circle.fill" : "circle"
                         )
                     }
 
@@ -352,31 +356,31 @@ public struct QuickSettingBarView<LeadingContent: View, ExtraAttachContent: View
             }
 
             #if os(macOS)
-            Divider()
+                Divider()
 
-            Section(String(localized: "Composer", bundle: .module)) {
-                Button {
-                    assistant.composerSendBehavior = assistant.composerSendBehavior == .returnToSend
-                        ? .commandReturnToSend
-                        : .returnToSend
-                } label: {
-                    Label(
-                        assistant.composerSendBehavior == .commandReturnToSend
-                            ? String(localized: "⌘ + Return to Send", bundle: .module)
-                            : String(localized: "Return to Send", bundle: .module),
-                        systemImage: "return"
-                    )
-                }
+                Section(String(localized: "Composer", bundle: .module)) {
+                    Button {
+                        assistant.composerSendBehavior = assistant.composerSendBehavior == .returnToSend
+                            ? .commandReturnToSend
+                            : .returnToSend
+                    } label: {
+                        Label(
+                            assistant.composerSendBehavior == .commandReturnToSend
+                                ? String(localized: "⌘ + Return to Send", bundle: .module)
+                                : String(localized: "Return to Send", bundle: .module),
+                            systemImage: "return"
+                        )
+                    }
 
-                Button {
-                    assistant.pasteLargeTextAsAttachment.toggle()
-                } label: {
-                    Label(
-                        String(localized: "Paste Large Text as File", bundle: .module),
-                        systemImage: assistant.pasteLargeTextAsAttachment ? "checkmark" : "doc.text"
-                    )
+                    Button {
+                        assistant.pasteLargeTextAsAttachment.toggle()
+                    } label: {
+                        Label(
+                            String(localized: "Paste Large Text as File", bundle: .module),
+                            systemImage: assistant.pasteLargeTextAsAttachment ? "checkmark" : "doc.text"
+                        )
+                    }
                 }
-            }
             #endif
         } label: {
             HStack(spacing: 4) {
@@ -403,7 +407,8 @@ public struct QuickSettingBarView<LeadingContent: View, ExtraAttachContent: View
     }
 
     @ViewBuilder
-    private var skillsPill: some View {
+    private func skillsPill(pinnedSkillIDs: Set<String>) -> some View {
+        let pinnedCount = pinnedSkillIDs.count
         if let onOpenSkills {
             Button(action: onOpenSkills) {
                 HStack(spacing: 4) {
@@ -425,7 +430,7 @@ public struct QuickSettingBarView<LeadingContent: View, ExtraAttachContent: View
         } else {
             Menu {
                 ForEach(assistant.skillStore.enabledSkills.prefix(16)) { skill in
-                    let isPinned = assistant.conversation(id: conversationID)?.pinnedSkillIDs.contains(skill.id) == true
+                    let isPinned = pinnedSkillIDs.contains(skill.id)
                     Button {
                         if conversationID == assistant.activeConversationID {
                             assistant.togglePinnedSkill(skill.id)
@@ -456,17 +461,22 @@ public struct QuickSettingBarView<LeadingContent: View, ExtraAttachContent: View
     }
 
     private func contextButton(action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            let pct = Int((usageRatio * 100).rounded())
-            let ringColor: Color = usageRatio >= 0.90
-                ? AssistantTheme.dangerColor
-                : (usageRatio >= 0.75 ? AssistantTheme.warningColor : theme.accentColor)
+        let snapshot = assistant.cachedContextUsage(for: conversationID)
+        let ratio: Double = snapshot.budget > 0
+            ? min(1.0, Double(snapshot.usedTokens) / Double(snapshot.budget))
+            : 0
+        let pct = Int((ratio * 100).rounded())
+        let ringColor: Color = ratio >= 0.90
+            ? AssistantTheme.dangerColor
+            : (ratio >= 0.75 ? AssistantTheme.warningColor : theme.accentColor)
+
+        return Button(action: action) {
             HStack(spacing: 5) {
                 ZStack {
                     Circle()
                         .stroke(Color.primary.opacity(0.14), lineWidth: 1.7)
                     Circle()
-                        .trim(from: 0, to: max(0.06, usageRatio))
+                        .trim(from: 0, to: max(0.06, ratio))
                         .stroke(ringColor, style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
@@ -474,12 +484,12 @@ public struct QuickSettingBarView<LeadingContent: View, ExtraAttachContent: View
 
                 Text("\(pct)%")
                     .font(.caption2.weight(.medium).monospacedDigit())
-                    .foregroundStyle(usageRatio >= 0.75 ? ringColor : .secondary)
+                    .foregroundStyle(ratio >= 0.75 ? ringColor : .secondary)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, compact ? 5 : 6)
             .background(
-                usageRatio >= 0.75 ? ringColor.opacity(0.14) : pillBackground,
+                ratio >= 0.75 ? ringColor.opacity(0.14) : pillBackground,
                 in: Capsule()
             )
         }

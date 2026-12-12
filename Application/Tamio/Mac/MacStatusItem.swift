@@ -26,9 +26,24 @@ final class MacStatusItem: NSObject, NSPopoverDelegate {
     private(set) var popover: NSPopover?
     private var outsideClicks: Any?
 
+    private static let titleAttributes: [NSAttributedString.Key: Any] = {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .right
+        paragraph.maximumLineHeight = 10
+        paragraph.minimumLineHeight = 10
+        return [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium),
+            .paragraphStyle: paragraph,
+            .baselineOffset: -5,
+        ]
+    }()
+
     private var frameIndex = 0
     private var interval: Double = 0
+    private var lastTitle: String?
+    private var screensAsleep = false
     private var timer: Timer?
+    private nonisolated(unsafe) var workspaceObservers: [NSObjectProtocol] = []
 
     init(toolTip: String, frames: [NSImage], idleFrame: NSImage?, onClick: @escaping () -> Void) {
         self.frames = frames.map(Self.template)
@@ -42,6 +57,22 @@ final class MacStatusItem: NSObject, NSPopoverDelegate {
         item.button?.toolTip = toolTip
         item.button?.image = self.idleFrame
         Self.live.add(self)
+        let ws = NSWorkspace.shared.notificationCenter
+        workspaceObservers.append(ws.addObserver(
+            forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.setScreensAsleep(true) }
+        })
+        workspaceObservers.append(ws.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.setScreensAsleep(false) }
+        })
+    }
+
+    deinit {
+        let ws = NSWorkspace.shared.notificationCenter
+        for observer in workspaceObservers { ws.removeObserver(observer) }
     }
 
     /// Drawn in the menu bar's colour, 18 points tall.
@@ -92,6 +123,10 @@ final class MacStatusItem: NSObject, NSPopoverDelegate {
 
     func remove() {
         timer?.invalidate()
+        timer = nil
+        let ws = NSWorkspace.shared.notificationCenter
+        for observer in workspaceObservers { ws.removeObserver(observer) }
+        workspaceObservers.removeAll()
         stopWatchingOutsideClicks()
         popover?.close()
         NSStatusBar.system.removeStatusItem(item)
@@ -102,33 +137,41 @@ final class MacStatusItem: NSObject, NSPopoverDelegate {
 
     func update(title: String, frameInterval: Double) {
         guard let button = item.button else { return }
-        if title.isEmpty {
-            button.attributedTitle = NSAttributedString(string: "")
-        } else {
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.alignment = .right
-            paragraph.maximumLineHeight = 10
-            paragraph.minimumLineHeight = 10
-            button.attributedTitle = NSAttributedString(
-                string: title,
-                attributes: [
-                    .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium),
-                    .paragraphStyle: paragraph,
-                    .baselineOffset: -5,
-                ]
-            )
+        if title != lastTitle {
+            lastTitle = title
+            if title.isEmpty {
+                button.attributedTitle = NSAttributedString(string: "")
+            } else {
+                button.attributedTitle = NSAttributedString(
+                    string: title,
+                    attributes: Self.titleAttributes
+                )
+            }
         }
         guard frameInterval != interval else { return }
         interval = frameInterval
+        rescheduleAnimationTimer()
+    }
+
+    private func setScreensAsleep(_ asleep: Bool) {
+        guard screensAsleep != asleep else { return }
+        screensAsleep = asleep
+        rescheduleAnimationTimer()
+    }
+
+    private func rescheduleAnimationTimer() {
         timer?.invalidate()
         timer = nil
-        guard frameInterval > 0, !frames.isEmpty else {
-            button.image = idleFrame
+        guard !screensAsleep, interval > 0, !frames.isEmpty else {
+            if interval <= 0 {
+                item.button?.image = idleFrame
+            }
             return
         }
-        let timer = Timer(timeInterval: frameInterval, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.nextFrame() }
         }
+        timer.tolerance = interval * 0.15
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         nextFrame()

@@ -32,13 +32,13 @@ struct MacAIProviderBadgeView: View {
     var isDimmed: Bool = false
 
     init(kind: AIProviderKind, size: Size = .regular, isDimmed: Bool = false) {
-        self.source = AIProviderIconSource.resolve(for: kind)
+        source = AIProviderIconSource.resolve(for: kind)
         self.size = size
         self.isDimmed = isDimmed
     }
 
     init(provider: AIProviderConfig, size: Size = .regular, isDimmed: Bool = false) {
-        self.source = AIProviderIconSource.resolve(for: provider)
+        source = AIProviderIconSource.resolve(for: provider)
         self.size = size
         self.isDimmed = isDimmed
     }

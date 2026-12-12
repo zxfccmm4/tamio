@@ -21,14 +21,15 @@
 
 import AppKit
 import Foundation
+import MachineStatusView
 import MapKit
 import Observation
 import RealityKit
 import SceneKit
+import simd
 import SwiftUI
 import TamioDesign
 import TamioModule
-import simd
 
 // MARK: - Map Presentation Style
 
@@ -48,55 +49,7 @@ enum HomeGlobeStyle: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-// MARK: - Region Detection & Geo Coordinates
-
-struct FleetRegionSummary: Identifiable, Equatable, Sendable {
-    let code: String
-    let displayName: String
-    let flag: String
-    let latitude: Double
-    let longitude: Double
-    let onlineCount: Int
-    let totalCount: Int
-
-    var id: String { code }
-    var hasOnline: Bool { onlineCount > 0 }
-
-    var coordinate: CLLocationCoordinate2D {
-        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
-    }
-}
-
-enum FleetRegionCatalog {
-    static func localizedName(for code: String) -> String {
-        if let name = Locale.current.localizedString(forRegionCode: code), !name.isEmpty {
-            return name
-        }
-        return code
-    }
-
-    static func flag(for code: String) -> String {
-        RDMachine.flag(for: code) ?? "🌐"
-    }
-
-    /// Detects an ISO-3166 alpha-2 region code using `RDMachine.detectedRegionCode` so
-    /// server cards, the 3D Globe, the Flat Map, and SSH flight routes share one source of truth.
-    static func detectRegionCode(for machine: RDMachine) -> String? {
-        machine.detectedRegionCode
-    }
-
-    static func detectRegionCode(in raw: String) -> String? {
-        RDMachine.regionCode(in: raw)
-    }
-
-    static func coordinates(for code: String) -> (lat: Double, lon: Double) {
-        if let coord = GeoCatalog.coordinates(forCountry: code) {
-            return (coord.latitude, coord.longitude)
-        }
-        let origin = GeoCatalog.currentLocalOrigin()
-        return (origin.latitude, origin.longitude)
-    }
-}
+// Shared `FleetRegionSummary` & `FleetRegionCatalog` live in `MachineStatusView`.
 
 // MARK: - Unified Zoom Command Channel
 
@@ -689,9 +642,9 @@ private final class RealityGlobeEngine {
         textureLoadTask = Task { @MainActor [weak self] in
             let pack = await EarthTextureCache.shared.loadTexturesAsync(isDark: isDark)
             guard !Task.isCancelled, let self else { return }
-            let mat = self.makeEarthMaterial(from: pack, isDark: isDark)
-            if self.lastIsDark == isDark {
-                self.earthMeshEntity?.model?.materials = [mat]
+            let mat = makeEarthMaterial(from: pack, isDark: isDark)
+            if lastIsDark == isDark {
+                earthMeshEntity?.model?.materials = [mat]
             }
         }
     }
@@ -793,12 +746,12 @@ private final class RealityGlobeEngine {
 
             // Crisp 4x-resolution 3D Billboard badge plane physically anchored to this geographic point.
             if let badge = Self.renderBadgeCGImage(
-                code: region.code,
-                countText: "\(region.onlineCount)/\(region.totalCount)",
-                tint: tint,
-                selected: isSelected
-            ),
-                let tex = try? TextureResource(image: badge.image, options: .init(semantic: .color))
+                   code: region.code,
+                   countText: "\(region.onlineCount)/\(region.totalCount)",
+                   tint: tint,
+                   selected: isSelected
+               ),
+               let tex = try? TextureResource(image: badge.image, options: .init(semantic: .color))
             {
                 let badgeHeight: Float = isSelected ? 0.135 : 0.115
                 let badgeWidth: Float = badgeHeight * Float(badge.aspect)
@@ -1090,7 +1043,7 @@ private final class TamioGlobeSCNView: SCNView {
         onZoomScale?(factor)
     }
 
-    // Forward plain vertical scroll to the enclosing Home ScrollView; Option/Cmd+scroll zooms!
+    /// Forward plain vertical scroll to the enclosing Home ScrollView; Option/Cmd+scroll zooms!
     override func scrollWheel(with event: NSEvent) {
         let mods = event.modifierFlags.intersection([.option, .command])
         if !mods.isEmpty {
@@ -1150,7 +1103,7 @@ private struct SceneKitEarthView: NSViewRepresentable {
         coordinator.stopMotion()
     }
 
-    func updateNSView(_ nsView: TamioGlobeSCNView, context: Context) {
+    func updateNSView(_: TamioGlobeSCNView, context: Context) {
         context.coordinator.onSelectRegion = onSelectRegion
         context.coordinator.update(
             regions: regions,
@@ -1174,8 +1127,8 @@ private struct SceneKitEarthView: NSViewRepresentable {
         private let yawNode: SCNNode
         private let cameraNode: SCNNode
 
-        private var yaw: CGFloat = CGFloat(-116.0 * .pi / 180.0)
-        private var pitch: CGFloat = CGFloat(18.0 * .pi / 180.0)
+        private var yaw: CGFloat = .init(-116.0 * .pi / 180.0)
+        private var pitch: CGFloat = .init(18.0 * .pi / 180.0)
         private var velocityYaw: CGFloat = 0
         private var velocityPitch: CGFloat = 0
         private var targetYaw: CGFloat?
@@ -1344,7 +1297,7 @@ private struct SceneKitEarthView: NSViewRepresentable {
 
         init(onSelectRegion: @escaping (String) -> Void) {
             self.onSelectRegion = onSelectRegion
-            self.renderState = RenderState(pitchNode: pitchNode, yawNode: yawNode, cameraNode: cameraNode)
+            renderState = RenderState(pitchNode: pitchNode, yawNode: yawNode, cameraNode: cameraNode)
         }
 
         func setupScene(in view: TamioGlobeSCNView, isDark: Bool, regions: [FleetRegionSummary], reduceMotion: Bool) {
@@ -1526,8 +1479,8 @@ private struct SceneKitEarthView: NSViewRepresentable {
             earthSphereNode.geometry?.materials = [placeholder]
             Task { @MainActor [weak self] in
                 let pack = await EarthTextureCache.shared.loadTexturesAsync(isDark: isDark)
-                guard let self, self.lastIsDark == isDark else { return }
-                self.applyTexturePack(pack)
+                guard let self, lastIsDark == isDark else { return }
+                applyTexturePack(pack)
             }
         }
 
@@ -1954,9 +1907,9 @@ private struct FlatMapViewportSurface: View, Animatable {
         let clampedV = InteractiveFlatEarthMapView.clampCenterV(centerV, mapHeight: mapH, viewHeight: size.height)
 
         ZStack {
-            (isDark
+            isDark
                 ? Color(red: 0.035, green: 0.068, blue: 0.145)
-                : Color(red: 0.50, green: 0.72, blue: 0.92))
+                : Color(red: 0.50, green: 0.72, blue: 0.92)
 
             Canvas { context, canvasSize in
                 let baseOriginX = canvasSize.width * 0.5 - wrappedU * mapW

@@ -158,7 +158,7 @@ struct ServerColumnsLayout: Layout {
             (columns.lastUsed, columns.showLastUsed),
             (columns.actions, true),
         ]
-        let taken = fixed.compactMap { $0 }.filter(\.shown).map(\.width).reduce(0, +)
+        let taken = fixed.compactMap(\.self).filter(\.shown).map(\.width).reduce(0, +)
         let name = max(0, bounds.width - taken)
         var x = bounds.minX
         for (index, subview) in subviews.enumerated() where index < fixed.count {
@@ -368,28 +368,26 @@ private struct ServerRow<Context: View>: View, Equatable {
         }
     }
 
+    @ViewBuilder
     func networkText(_ state: ServerLiveState) -> some View {
-        Group {
-            if let up = state.transmit, let down = state.receive {
-                Text("\(RXFormat.rateString(up))  \(RXFormat.rateString(down))")
-                    .font(.system(size: 12).monospacedDigit())
-                    .foregroundStyle(.rxInk)
-                    .lineLimit(1)
-            } else {
-                Text("—").foregroundStyle(.rxInkSecondary)
-            }
+        if let up = state.transmit, let down = state.receive {
+            Text("\(RXFormat.rateString(up))  \(RXFormat.rateString(down))")
+                .font(.system(size: 12).monospacedDigit())
+                .foregroundStyle(.rxInk)
+                .lineLimit(1)
+        } else {
+            Text("—").foregroundStyle(.rxInkSecondary)
         }
     }
 
+    @ViewBuilder
     func percentText(_ value: Double?) -> some View {
-        Group {
-            if let value {
-                Text("\(RXFormat.percent(value))%")
-                    .font(.rxBody.monospacedDigit())
-                    .foregroundStyle(rxUsageColor(value, base: .rxInk))
-            } else {
-                Text("—").foregroundStyle(.rxInkSecondary)
-            }
+        if let value {
+            Text("\(RXFormat.percent(value))%")
+                .font(.rxBody.monospacedDigit())
+                .foregroundStyle(rxUsageColor(value, base: .rxInk))
+        } else {
+            Text("—").foregroundStyle(.rxInkSecondary)
         }
     }
 
@@ -461,7 +459,7 @@ public struct RedactionMenu: View {
         .help(store.machineRedacted.tooltip)
     }
 
-    private func item(_ title: LocalizedStringKey, systemImage: String, level: RDMachine.RedactedLevel) -> some View {
+    private func item(_ title: LocalizedStringKey, systemImage _: String, level: RDMachine.RedactedLevel) -> some View {
         Button {
             store.machineRedacted = level
         } label: {

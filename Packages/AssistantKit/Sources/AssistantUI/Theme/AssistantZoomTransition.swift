@@ -33,17 +33,20 @@ public struct AssistantZoomTransitionSourceModifier<ID: Hashable>: ViewModifier 
         self.namespace = namespace
     }
 
-    @ViewBuilder
     public func body(content: Content) -> some View {
-        if let namespace {
-            if #available(iOS 18.0, macOS 15.0, *) {
-                content.matchedTransitionSource(id: id, in: namespace)
+        #if os(iOS)
+            if let namespace {
+                if #available(iOS 18.0, *) {
+                    content.matchedTransitionSource(id: id, in: namespace)
+                } else {
+                    content
+                }
             } else {
                 content
             }
-        } else {
+        #else
             content
-        }
+        #endif
     }
 }
 
@@ -56,17 +59,16 @@ public struct AssistantZoomTransitionDestinationModifier<ID: Hashable>: ViewModi
         self.namespace = namespace
     }
 
-    @ViewBuilder
     public func body(content: Content) -> some View {
         if let namespace {
             #if os(iOS)
-            if #available(iOS 18.0, *) {
-                content.navigationTransition(.zoom(sourceID: id, in: namespace))
-            } else {
-                content
-            }
+                if #available(iOS 18.0, *) {
+                    content.navigationTransition(.zoom(sourceID: id, in: namespace))
+                } else {
+                    content
+                }
             #else
-            content
+                content
             #endif
         } else {
             content

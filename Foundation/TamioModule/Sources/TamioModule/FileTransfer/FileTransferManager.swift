@@ -58,7 +58,7 @@ public class FileTransferManager: ObservableObject {
         onMainThread { [self] in
             debugPrint("\(self) \(#function) \(contextId)")
             let index = transfers.firstIndex { $0.id == contextId }
-            guard let index = index else { return }
+            guard let index else { return }
             let sftp = transfers.remove(at: index)
             sftp.processShutdown()
             sftp.destroyedSession = true

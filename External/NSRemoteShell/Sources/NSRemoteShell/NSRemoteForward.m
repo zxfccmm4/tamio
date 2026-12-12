@@ -18,9 +18,11 @@
 @property (nonatomic, nonnull, readwrite, strong) NSMutableArray *forwardSocketPair;
 
 @property (nonatomic, nullable, strong) dispatch_block_t terminationBlock;
+@property (nonatomic, nullable, copy) dispatch_block_t wakeHandler;
 @property (nonatomic, nullable, strong) NSRemoteChannelContinuationBlock continuationDecisionBlock;
 
 @property (nonatomic, readwrite) BOOL forwardCompleted;
+@property (nonatomic, readwrite) BOOL hasPendingIO;
 
 @end
 
@@ -39,9 +41,9 @@
         _representedListener = representedListener;
         _targetHost = withTargetHost;
         _targetPort = withTargetPort;
-        _timeout = withTimeout;
         _forwardSocketPair = [[NSMutableArray alloc] init];
         _forwardCompleted = NO;
+        _hasPendingIO = NO;
     }
     return self;
 }
@@ -59,6 +61,9 @@
 - (void)setContinuationChain:(NSRemoteChannelContinuationBlock)continuation {
     self.continuationDecisionBlock = continuation;
 }
+- (void)setWakeHandler:(nullable dispatch_block_t)wakeHandler {
+    _wakeHandler = [wakeHandler copy];
+}
 
 - (BOOL)seatbeltCheckPassed {
     if (!self.representedSession) { self.forwardCompleted = YES; return NO; }
@@ -75,28 +80,35 @@
 }
 
 - (void)unsafeListenerAccept {
-    LIBSSH2_CHANNEL *channel = libssh2_channel_forward_accept(self.representedListener);
-    if (!channel) {
-        int rc = libssh2_session_last_errno(self.representedSession);
-        if (rc != LIBSSH2_ERROR_EAGAIN) { self.forwardCompleted = YES; }
-        return;
+    while (!self.forwardCompleted && self.representedListener && self.representedSession) {
+        LIBSSH2_CHANNEL *channel = libssh2_channel_forward_accept(self.representedListener);
+        if (!channel) {
+            int rc = libssh2_session_last_errno(self.representedSession);
+            if (rc != LIBSSH2_ERROR_EAGAIN) { self.forwardCompleted = YES; }
+            return;
+        }
+        NSRLog(@"channel forward accepted a channel");
+        int socket = [GenericNetworking createSocketWithTargetHost:self.targetHost
+                                                    withTargetPort:self.targetPort
+                                              requireNonblockingIO:YES
+                                                withConnectTimeout:self.timeout];
+        if (socket <= 0) {
+            NSRLog(@"failed to create socket to target");
+            LIBSSH2_CHANNEL_SHUTDOWN(channel);
+            continue;
+        }
+        setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, &(int){1}, sizeof(int));
+        NSRemoteChannelSocketPair *pair = [[NSRemoteChannelSocketPair alloc] initWithSocket:socket
+                                                                                withChannel:channel];
+        if (self.wakeHandler) {
+            [pair setOnSocketReadable:self.wakeHandler];
+        }
+        [self.forwardSocketPair addObject:pair];
     }
-    NSRLog(@"channel forward accepted a channel");
-    int socket = [GenericNetworking createSocketWithTargetHost:self.targetHost
-                                                withTargetPort:self.targetPort
-                                          requireNonblockingIO:YES
-                                            withConnectTimeout:self.timeout];
-    if (!socket) {
-        NSRLog(@"failed to create socket to target");
-        LIBSSH2_CHANNEL_SHUTDOWN(channel);
-        return;
-    }
-    NSRemoteChannelSocketPair *pair = [[NSRemoteChannelSocketPair alloc] initWithSocket:socket
-                                                                            withChannel:channel];
-    [self.forwardSocketPair addObject:pair];
 }
 
 - (void)unsafeProcessAllSocket {
+    BOOL pending = NO;
     NSMutableArray *newArray = [[NSMutableArray alloc] init];
     for (NSRemoteChannelSocketPair *pair in self.forwardSocketPair) {
         if (![pair unsafeInsanityCheckAndReturnDidSuccess]) {
@@ -108,9 +120,13 @@
             [pair unsafeDisconnectAndPrepareForRelease];
             continue;
         }
+        if (pair.hasPendingIO) {
+            pending = YES;
+        }
         [newArray addObject:pair];
     }
     self.forwardSocketPair = newArray;
+    self.hasPendingIO = pending;
 }
 
 - (BOOL)unsafeChannelShouldTerminate {

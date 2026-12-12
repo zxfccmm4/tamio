@@ -1,5 +1,5 @@
-import TamioDesign
 import SwiftUI
+import TamioDesign
 
 /// A named set of Unicode ranges, as Ghostty writes them (`U+E000-U+F8FF,U+F0000`).
 struct CodepointRangeSet: Identifiable, Hashable {

@@ -14,9 +14,6 @@
       location = "group:Foundation/MachineStatusView">
    </FileRef>
    <FileRef
-      location = "group:External/CodeMirrorUI">
-   </FileRef>
-   <FileRef
       location = "group:Foundation/Keychain">
    </FileRef>
    <FileRef
@@ -26,25 +23,13 @@
       location = "group:External/NSRemoteShell">
    </FileRef>
    <FileRef
-      location = "group:Foundation/SPIndicator">
-   </FileRef>
-   <FileRef
-      location = "group:Foundation/StripedTextTable">
-   </FileRef>
-   <FileRef
       location = "group:Foundation/SymbolPicker">
-   </FileRef>
-   <FileRef
-      location = "group:Foundation/XMLCoder">
    </FileRef>
    <FileRef
       location = "group:Foundation/TamioTerminal">
    </FileRef>
    <FileRef
       location = "group:Foundation/TamioDesign">
-   </FileRef>
-   <FileRef
-      location = "group:Foundation/TamioEditor">
    </FileRef>
    <FileRef
       location = "group:Packages/AssistantKit">

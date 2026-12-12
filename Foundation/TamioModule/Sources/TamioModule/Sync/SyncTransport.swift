@@ -15,7 +15,7 @@ enum SyncTransportError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .tooLarge: return String(localized: "There is more to sync than iCloud keeps for an app (1 MB).")
+        case .tooLarge: String(localized: "There is more to sync than iCloud keeps for an app (1 MB).")
         }
     }
 }
@@ -121,10 +121,10 @@ final class CloudKeyValueTransport: SyncTransport {
 #if DEBUG
     /// Stands in for iCloud on a build that has none, to see sync at work on
     /// one device. Set TAMIO_SYNC_LOCAL in the environment.
-    @MainActor
     /// iCloud stood in for, to try sync without it: the app's defaults, or a
     /// file named by TAMIO_SYNC_FILE that several copies of the app share,
     /// each looking for the others' writes every two seconds.
+    @MainActor
     final class LocalTransport: SyncTransport {
         private static let key = "sb.moe.tamio.debug.sync"
         private let file = ProcessInfo.processInfo.environment["TAMIO_SYNC_FILE"].map { URL(fileURLWithPath: $0) }

@@ -682,13 +682,11 @@ public enum DiagnosticLogParser {
         }
 
         // Extract `for <name>` when descriptive (e.g. "sftp session for prod-01 is now connected").
-        if context == nil, subsystem == .sftp || subsystem == .ssh {
-            if let range = headline.range(of: " for ") {
-                let tail = headline[range.upperBound...]
-                let candidate = tail.split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == ";" }).first.map(String.init)
-                if let candidate, candidate.count >= 2, candidate.count <= 40, candidate != "machine:" {
-                    context = candidate
-                }
+        if context == nil, subsystem == .sftp || subsystem == .ssh, let range = headline.range(of: " for ") {
+            let tail = headline[range.upperBound...]
+            let candidate = tail.split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == ";" }).first.map(String.init)
+            if let candidate, candidate.count >= 2, candidate.count <= 40, candidate != "machine:" {
+                context = candidate
             }
         }
 
@@ -717,7 +715,7 @@ public enum DiagnosticLogParser {
         let chars = Array(raw)
         guard chars.count >= 19,
               chars[4] == "-", chars[7] == "-",
-              (chars[10] == " " || chars[10] == "T"),
+              chars[10] == " " || chars[10] == "T",
               chars[13] == ":", chars[16] == ":"
         else {
             return nil
@@ -866,8 +864,8 @@ public final class DiagnosticLogStore: ObservableObject {
         refreshTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2.0))
-                guard !Task.isCancelled, let self, self.liveFollow else { continue }
-                self.reload(force: false)
+                guard !Task.isCancelled, let self, liveFollow else { continue }
+                reload(force: false)
             }
         }
     }
@@ -888,7 +886,7 @@ public final class DiagnosticLogStore: ObservableObject {
 
         reloadGeneration += 1
         let generation = reloadGeneration
-        if force && snapshot.entries.isEmpty {
+        if force, snapshot.entries.isEmpty {
             isLoading = true
         }
 
@@ -896,11 +894,11 @@ public final class DiagnosticLogStore: ObservableObject {
         Task { [weak self] in
             let nextSnapshot = await captureRef.loadSnapshot(from: targetSource)
             let fingerprint = captureRef.fileFingerprint(for: targetSource)
-            guard let self, self.reloadGeneration == generation else { return }
-            self.lastLoadedFingerprint = fingerprint
-            self.snapshot = nextSnapshot
-            self.isLoading = false
-            self.recomputeFiltered()
+            guard let self, reloadGeneration == generation else { return }
+            lastLoadedFingerprint = fingerprint
+            snapshot = nextSnapshot
+            isLoading = false
+            recomputeFiltered()
         }
     }
 

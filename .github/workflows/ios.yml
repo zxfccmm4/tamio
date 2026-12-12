@@ -31,12 +31,54 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  swift-tests:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache SwiftPM packages and build artifacts
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            Foundation/*/.build
+            Packages/*/.build
+          key: ${{ runner.os }}-spm-tests-${{ hashFiles('**/Package.swift', '**/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-tests-
+
+      - name: Run Swift package test suites
+        run: |
+          set -euo pipefail
+          for pkg in \
+            Foundation/MachineStatus \
+            Foundation/MachineStatusView \
+            Foundation/TamioModule \
+            Foundation/TamioTerminal \
+            Foundation/TamioAssistant \
+            Packages/AssistantKit; do
+            echo "==> Testing $pkg"
+            swift test --package-path "$pkg"
+          done
+
   build-simulator:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
     runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+
+      - name: Cache SwiftPM packages
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            DerivedData/iOS/SourcePackages
+          key: ${{ runner.os }}-ios-sim-spm-${{ hashFiles('**/Package.swift', '**/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-ios-sim-spm-
 
       - name: Build TamioMobile for iOS Simulator
         run: |
@@ -51,14 +93,25 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
-  package-ipa-release:
+  build-ios-release:
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
     runs-on: macos-26
     timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.package.outputs.tag }}
+      ipa_name: ${{ steps.package.outputs.ipa_name }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Cache SwiftPM packages
+        uses: actions/cache@v6
         with:
-          fetch-depth: 0
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            DerivedData/iOSRelease/SourcePackages
+          key: ${{ runner.os }}-ios-rel-spm-${{ hashFiles('**/Package.swift', '**/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-ios-rel-spm-
 
       - name: Build Release App & Package IPA
         id: package
@@ -97,11 +150,46 @@ jobs:
           echo "ipa_name=${IPA_NAME}" >> "$GITHUB_OUTPUT"
           ls -lh "${IPA_NAME}"
 
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-ipa
+          path: ${{ steps.package.outputs.ipa_name }}
+          if-no-files-found: error
+
+  build-macos-release:
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+    runs-on: macos-26
+    timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.package-mac.outputs.tag }}
+      dmg_name: ${{ steps.package-mac.outputs.dmg_name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache SwiftPM packages and Sparkle
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            DerivedData/macOSRelease/SourcePackages
+            External/Sparkle
+          key: ${{ runner.os }}-macos-rel-spm-${{ hashFiles('**/Package.swift', '**/Package.resolved', 'Workflow/Scripts/sparkle.sh') }}
+          restore-keys: |
+            ${{ runner.os }}-macos-rel-spm-
+
       - name: Build Release macOS App & Package DMG
         id: package-mac
         run: |
           set -euo pipefail
-          TAG="${{ steps.package.outputs.tag }}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            VERSION="$(grep -E 'MARKETING_VERSION:' Application/TamioMobile/project.yml | head -1 | sed -E 's/.*"(.*)".*/\1/')"
+            TAG="v${VERSION}-b${{ github.run_number }}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
           CODE_SIGN_IDENTITY="-" DERIVED_DATA_PATH="DerivedData/macOSRelease" \
             bash Workflow/Scripts/release.sh mac
           DMG_SRC="$(ls -1 DerivedData/macOSRelease/Release/Tamio-*.dmg | head -1)"
@@ -110,15 +198,49 @@ jobs:
           echo "dmg_name=${DMG_NAME}" >> "$GITHUB_OUTPUT"
           ls -lh "${DMG_NAME}"
 
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-dmg
+          path: ${{ steps.package-mac.outputs.dmg_name }}
+          if-no-files-found: error
+
+  publish-release:
+    needs: [build-ios-release, build-macos-release]
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Cache Sparkle tools
+        uses: actions/cache@v6
+        with:
+          path: External/Sparkle
+          key: ${{ runner.os }}-sparkle-${{ hashFiles('Workflow/Scripts/sparkle.sh') }}
+
+      - name: Download iOS IPA artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-ipa
+          path: .
+
+      - name: Download macOS DMG artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: macos-dmg
+          path: .
+
       - name: Publish IPA & DMG to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          TAG="${{ steps.package.outputs.tag }}"
-          IPA="${{ steps.package.outputs.ipa_name }}"
-          DMG="${{ steps.package-mac.outputs.dmg_name }}"
+          TAG="${{ needs.build-ios-release.outputs.tag }}"
+          IPA="${{ needs.build-ios-release.outputs.ipa_name }}"
+          DMG="${{ needs.build-macos-release.outputs.dmg_name }}"
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"
 
           if bash Workflow/Scripts/release-notes.sh "$TAG" > "$NOTES_FILE" 2>/dev/null && [[ -s "$NOTES_FILE" ]]; then
@@ -165,6 +287,14 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
+
+      - name: Cache SwiftPM packages
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: ${{ runner.os }}-testflight-spm-${{ hashFiles('**/Package.swift', '**/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-testflight-spm-
 
       - name: Archive and upload to TestFlight
         env:

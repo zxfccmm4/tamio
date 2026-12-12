@@ -19,9 +19,8 @@ public struct PageTitle: View {
         self.subtitle = subtitle.map { Text($0) }
     }
 
-
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ title: S, subtitle: LocalizedStringKey? = nil) {
+    public init(_ title: some StringProtocol, subtitle: LocalizedStringKey? = nil) {
         self.title = Text(verbatim: String(title))
         self.subtitle = subtitle.map { Text($0) }
     }
@@ -68,11 +67,9 @@ public struct EmptyStateView: View {
         self.action = action
     }
 
-
-
     @_disfavoredOverload
-    public init<S: StringProtocol>(
-        _ title: S,
+    public init(
+        _ title: some StringProtocol,
         systemImage: String,
         message: LocalizedStringKey? = nil,
         actionTitle: LocalizedStringKey? = nil,
@@ -86,10 +83,10 @@ public struct EmptyStateView: View {
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol, M: StringProtocol>(
-        _ title: S,
+    public init(
+        _ title: some StringProtocol,
         systemImage: String,
-        message: M,
+        message: some StringProtocol,
         actionTitle: LocalizedStringKey? = nil,
         action: (() -> Void)? = nil
     ) {
@@ -164,13 +161,13 @@ public struct TableHeaderLabel: View {
     let alignment: Alignment
 
     public init(_ text: LocalizedStringKey, alignment: Alignment = .leading) {
-        self.label = CapsLabel(text)
+        label = CapsLabel(text)
         self.alignment = alignment
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ text: S, alignment: Alignment = .leading) {
-        self.label = CapsLabel(text)
+    public init(_ text: some StringProtocol, alignment: Alignment = .leading) {
+        label = CapsLabel(text)
         self.alignment = alignment
     }
 
@@ -191,7 +188,7 @@ public struct TableGroupRow: View {
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ title: S, trailing: String? = nil) {
+    public init(_ title: some StringProtocol, trailing: String? = nil) {
         self.title = Text(verbatim: String(title))
         self.trailing = trailing
     }
@@ -242,9 +239,8 @@ public struct SheetScaffold<Content: View, Footer: View>: View {
         self.footer = footer()
     }
 
-
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ title: S, lead: LocalizedStringKey? = nil, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
+    public init(_ title: some StringProtocol, lead: LocalizedStringKey? = nil, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.title = Text(verbatim: String(title))
         self.lead = lead.map { Text($0) }
         self.content = content()
@@ -286,7 +282,7 @@ public struct ProgressHUD: View {
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ text: S) {
+    public init(_ text: some StringProtocol) {
         self.text = Text(verbatim: String(text))
     }
 

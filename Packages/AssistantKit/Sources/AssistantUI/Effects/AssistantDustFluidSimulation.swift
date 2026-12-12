@@ -39,7 +39,9 @@ final class AssistantDustFluidSimulation {
     private static let velocityDissipation: Float = 0.2
     private static let pressureDecay: Float = 0.8
     private static let pressureIterations = 20
-    private static let maxStep: Float = 1.0 / 60.0
+    /// Semi-Lagrangian advection is unconditionally stable; sizing `maxStep` for
+    /// 2x simulation speed at 60Hz avoids forced 2-3x substeps on normal frames.
+    private static let maxStep: Float = 1.0 / 28.0
     private static let streamFunctionIterations = 30
 
     static let sweepDuration: Float = 0.8
@@ -52,33 +54,48 @@ final class AssistantDustFluidSimulation {
     let gridWidth: Int
     let gridHeight: Int
 
-    private var velocity: [MTLTexture]
-    private var pressure: [MTLTexture]
+    private var velocity0: MTLTexture
+    private var velocity1: MTLTexture
+    private var pressure0: MTLTexture
+    private var pressure1: MTLTexture
     private let divergence: MTLTexture
     private let curl: MTLTexture
-    private var streamFunction: [MTLTexture]
+    private var stream0: MTLTexture
+    private var stream1: MTLTexture
+    private var gridSplatsBuffer: [Splat] = []
     private var isCleared = false
 
     var streamFunctionTexture: MTLTexture {
-        streamFunction[0]
+        stream0
     }
 
-    init?(device: MTLDevice, size: SIMD2<Float>) {
+    private static func computeGridParameters(for size: SIMD2<Float>) -> (cellSize: Float, width: Int, height: Int)? {
         guard size.x > 0, size.y > 0 else { return nil }
-
         let cellSize = max(Self.preferredCellSize, max(size.x, size.y) / Self.maxGridDimension)
         let gridWidth = max(1, Int((size.x / cellSize).rounded(.up)))
         let gridHeight = max(1, Int((size.y / cellSize).rounded(.up)))
+        return (cellSize, gridWidth, gridHeight)
+    }
+
+    func matches(size targetSize: SIMD2<Float>) -> Bool {
+        guard let target = Self.computeGridParameters(for: targetSize) else { return false }
+        return target.width == gridWidth
+            && target.height == gridHeight
+            && abs(target.cellSize - cellSize) < 0.01
+    }
+
+    init?(device: MTLDevice, size: SIMD2<Float>) {
+        guard let params = Self.computeGridParameters(for: size) else { return nil }
         self.size = size
-        self.cellSize = cellSize
-        self.gridWidth = gridWidth
-        self.gridHeight = gridHeight
+        cellSize = params.cellSize
+        gridWidth = params.width
+        gridHeight = params.height
 
         func makeTexture(_ format: MTLPixelFormat, _ label: String) -> MTLTexture? {
             let desc = MTLTextureDescriptor.texture2DDescriptor(
                 pixelFormat: format,
-                width: gridWidth,
-                height: gridHeight,
+                width: params.width,
+                height: params.height,
                 mipmapped: false
             )
             desc.storageMode = .private
@@ -100,11 +117,14 @@ final class AssistantDustFluidSimulation {
             return nil
         }
 
-        self.velocity = [v0, v1]
-        self.pressure = [p0, p1]
-        self.divergence = div
+        velocity0 = v0
+        velocity1 = v1
+        pressure0 = p0
+        pressure1 = p1
+        divergence = div
         self.curl = curl
-        self.streamFunction = [sf0, sf1]
+        stream0 = sf0
+        stream1 = sf1
     }
 
     func encode(
@@ -120,37 +140,67 @@ final class AssistantDustFluidSimulation {
             depth: 1
         )
 
-        func dispatch(_ pipeline: MTLComputePipelineState, _ textures: [MTLTexture]) {
+        @inline(__always)
+        func dispatch2(_ pipeline: MTLComputePipelineState, _ t0: MTLTexture, _ t1: MTLTexture) {
             encoder.setComputePipelineState(pipeline)
-            for (idx, tex) in textures.enumerated() {
-                encoder.setTexture(tex, index: idx)
-            }
+            encoder.setTexture(t0, index: 0)
+            encoder.setTexture(t1, index: 1)
+            encoder.dispatchThreadgroups(tgCount, threadsPerThreadgroup: tgSize)
+        }
+
+        @inline(__always)
+        func dispatch3(_ pipeline: MTLComputePipelineState, _ t0: MTLTexture, _ t1: MTLTexture, _ t2: MTLTexture) {
+            encoder.setComputePipelineState(pipeline)
+            encoder.setTexture(t0, index: 0)
+            encoder.setTexture(t1, index: 1)
+            encoder.setTexture(t2, index: 2)
             encoder.dispatchThreadgroups(tgCount, threadsPerThreadgroup: tgSize)
         }
 
         if !isCleared {
             isCleared = true
-            for tex in velocity + pressure + [divergence, curl] {
-                dispatch(pipelines.fluidClearHalf, [tex])
-            }
-            for tex in streamFunction {
-                dispatch(pipelines.fluidClearFloat, [tex])
-            }
+            encoder.setComputePipelineState(pipelines.fluidClearHalf)
+            encoder.setTexture(velocity0, index: 0)
+            encoder.dispatchThreadgroups(tgCount, threadsPerThreadgroup: tgSize)
+            encoder.setTexture(velocity1, index: 0)
+            encoder.dispatchThreadgroups(tgCount, threadsPerThreadgroup: tgSize)
+            encoder.setTexture(pressure0, index: 0)
+            encoder.dispatchThreadgroups(tgCount, threadsPerThreadgroup: tgSize)
+            encoder.setTexture(pressure1, index: 0)
+            encoder.dispatchThreadgroups(tgCount, threadsPerThreadgroup: tgSize)
+            encoder.setTexture(divergence, index: 0)
+            encoder.dispatchThreadgroups(tgCount, threadsPerThreadgroup: tgSize)
+            encoder.setTexture(curl, index: 0)
+            encoder.dispatchThreadgroups(tgCount, threadsPerThreadgroup: tgSize)
+
+            encoder.setComputePipelineState(pipelines.fluidClearFloat)
+            encoder.setTexture(stream0, index: 0)
+            encoder.dispatchThreadgroups(tgCount, threadsPerThreadgroup: tgSize)
+            encoder.setTexture(stream1, index: 0)
+            encoder.dispatchThreadgroups(tgCount, threadsPerThreadgroup: tgSize)
         }
 
         if !splats.isEmpty {
-            var gridSplats = splats.suffix(Self.maxSplatCount).map { splat in
-                Splat(
-                    position: splat.position / cellSize,
-                    force: splat.force / cellSize,
-                    radius: splat.radius / cellSize
+            gridSplatsBuffer.removeAll(keepingCapacity: true)
+            let invCell = 1.0 / cellSize
+            for splat in splats.suffix(Self.maxSplatCount) {
+                gridSplatsBuffer.append(
+                    Splat(
+                        position: splat.position * invCell,
+                        force: splat.force * invCell,
+                        radius: splat.radius * invCell
+                    )
                 )
             }
-            var splatCount = UInt32(gridSplats.count)
-            encoder.setBytes(&gridSplats, length: MemoryLayout<Splat>.stride * gridSplats.count, index: 0)
+            var splatCount = UInt32(gridSplatsBuffer.count)
+            gridSplatsBuffer.withUnsafeBytes { raw in
+                if let base = raw.baseAddress {
+                    encoder.setBytes(base, length: raw.count, index: 0)
+                }
+            }
             encoder.setBytes(&splatCount, length: MemoryLayout<UInt32>.stride, index: 1)
-            dispatch(pipelines.fluidSplat, [velocity[0], velocity[1]])
-            velocity.swapAt(0, 1)
+            dispatch2(pipelines.fluidSplat, velocity0, velocity1)
+            swap(&velocity0, &velocity1)
         }
 
         guard timeStep > 0 else { return }
@@ -163,27 +213,40 @@ final class AssistantDustFluidSimulation {
         )
 
         for _ in 0 ..< stepCount {
-            dispatch(pipelines.fluidDivergence, [velocity[0], divergence])
+            dispatch2(pipelines.fluidDivergence, velocity0, divergence)
 
+            encoder.setComputePipelineState(pipelines.fluidPressure)
+            encoder.setTexture(divergence, index: 1)
             for i in 0 ..< Self.pressureIterations {
-                params.pressureScale = i == 0 ? Self.pressureDecay : 1.0
-                encoder.setBytes(&params, length: MemoryLayout<Params>.stride, index: 0)
-                dispatch(pipelines.fluidPressure, [pressure[0], divergence, pressure[1]])
-                pressure.swapAt(0, 1)
+                if i == 0 {
+                    params.pressureScale = Self.pressureDecay
+                    encoder.setBytes(&params, length: MemoryLayout<Params>.stride, index: 0)
+                } else if i == 1 {
+                    params.pressureScale = 1.0
+                    encoder.setBytes(&params, length: MemoryLayout<Params>.stride, index: 0)
+                }
+                encoder.setTexture(pressure0, index: 0)
+                encoder.setTexture(pressure1, index: 2)
+                encoder.dispatchThreadgroups(tgCount, threadsPerThreadgroup: tgSize)
+                swap(&pressure0, &pressure1)
             }
 
-            dispatch(pipelines.fluidGradientSubtract, [pressure[0], velocity[0], velocity[1]])
-            velocity.swapAt(0, 1)
+            dispatch3(pipelines.fluidGradientSubtract, pressure0, velocity0, velocity1)
+            swap(&velocity0, &velocity1)
 
             encoder.setBytes(&params, length: MemoryLayout<Params>.stride, index: 0)
-            dispatch(pipelines.fluidAdvect, [velocity[0], velocity[1]])
-            velocity.swapAt(0, 1)
+            dispatch2(pipelines.fluidAdvect, velocity0, velocity1)
+            swap(&velocity0, &velocity1)
         }
 
-        dispatch(pipelines.fluidCurl, [velocity[0], curl])
+        dispatch2(pipelines.fluidCurl, velocity0, curl)
+        encoder.setComputePipelineState(pipelines.fluidStreamFunction)
+        encoder.setTexture(curl, index: 1)
         for _ in 0 ..< Self.streamFunctionIterations {
-            dispatch(pipelines.fluidStreamFunction, [streamFunction[0], curl, streamFunction[1]])
-            streamFunction.swapAt(0, 1)
+            encoder.setTexture(stream0, index: 0)
+            encoder.setTexture(stream1, index: 2)
+            encoder.dispatchThreadgroups(tgCount, threadsPerThreadgroup: tgSize)
+            swap(&stream0, &stream1)
         }
     }
 
@@ -191,21 +254,20 @@ final class AssistantDustFluidSimulation {
         max(0, min(1, phase / sweepDuration))
     }
 
-    static func dissolveSplats<Generator: RandomNumberGenerator>(
+    static func appendDissolveSplats(
+        into result: inout [Splat],
         itemOrigin: SIMD2<Float>,
         itemSize: SIMD2<Float>,
         previousPhase: Float,
         phase: Float,
         verticalDirection: Float,
-        generator: inout Generator
-    ) -> [Splat] {
+        generator: inout some RandomNumberGenerator
+    ) {
         let prevProgress = sweepProgress(phase: previousPhase)
         let progress = sweepProgress(phase: phase)
-        if progress <= prevProgress && previousPhase > 0 {
-            return []
+        if progress <= prevProgress, previousPhase > 0 {
+            return
         }
-
-        var result: [Splat] = []
 
         func makeSplat(xFraction: Float, magnitude: ClosedRange<Float>, spread: Float) -> Splat {
             let pos = itemOrigin + SIMD2<Float>(
@@ -235,7 +297,5 @@ final class AssistantDustFluidSimulation {
                 result.append(makeSplat(xFraction: xFrac, magnitude: 22 ... 56, spread: .pi * 0.3))
             }
         }
-
-        return result
     }
 }

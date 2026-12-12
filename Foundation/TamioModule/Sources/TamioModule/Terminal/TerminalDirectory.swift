@@ -73,9 +73,8 @@ public final class TerminalDirectories: ObservableObject {
     /// "Terminal follows Files" setting is enabled, sends a history-clean `cd`
     /// to the most recently registered idle terminal for that server.
     public func notifyFilesNavigated(to path: String, on machine: RDMachine.ID) {
-        guard FilesSyncPreference.terminalFollowsFiles else { return }
-        guard latest[machine]?.path != path else { return }
-        guard let hooks = terminalHooks[machine],
+        guard FilesSyncPreference.terminalFollowsFiles, latest[machine]?.path != path,
+              let hooks = terminalHooks[machine],
               let target = hooks.last(where: { $0.isIdlePrompt() })
         else { return }
         target.changeDirectory(path)
@@ -83,7 +82,7 @@ public final class TerminalDirectories: ObservableObject {
 
     /// Single-quotes a POSIX path safely for `cd`, prefixing with a space so
     /// shells configured with `ignorespace`/`HIST_IGNORE_SPACE` omit it from history.
-    nonisolated public static func shellChangeDirectoryCommand(for path: String) -> String {
+    public nonisolated static func shellChangeDirectoryCommand(for path: String) -> String {
         let escaped = path.replacingOccurrences(of: "'", with: "'\\''")
         return " cd '\(escaped)'\r"
     }
@@ -100,7 +99,11 @@ struct WorkingDirectoryReader {
 
     /// The folder last reported in `text`, if any.
     mutating func read(_ text: String) -> String? {
-        let text = pending + text
+        if pending.isEmpty {
+            let utf8 = text.utf8
+            guard utf8.contains(0x1B), utf8.contains(0x5D) || utf8.last == 0x1B else { return nil }
+        }
+        let text = pending.isEmpty ? text : (pending + text)
         pending = ""
         var found: String?
         var rest = text[...]
@@ -141,7 +144,11 @@ struct PromptStateReader {
 
     /// Returns updated idle-prompt readiness when a 133 marker is seen (`true` on `B`, `false` on `C`), or nil.
     mutating func read(_ text: String) -> Bool? {
-        let combined = pending + text
+        if pending.isEmpty {
+            let utf8 = text.utf8
+            guard utf8.contains(0x1B), utf8.contains(0x5D) || utf8.last == 0x1B else { return nil }
+        }
+        let combined = pending.isEmpty ? text : (pending + text)
         pending = ""
         var state: Bool?
         var rest = combined[...]

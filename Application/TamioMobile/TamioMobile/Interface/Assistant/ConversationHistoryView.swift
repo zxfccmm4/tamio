@@ -20,9 +20,9 @@ struct ConversationHistoryView: View {
         ) { conv in
             // Use `HStack` instead of `Label` because `List` stretches `Label`'s
             // icon column to align with standard list rows.
-            if case .group(let group) = conv.targetScope {
+            if case let .group(group) = conv.targetScope {
                 scopeTag(group, icon: "folder")
-            } else if case .hosts(let ids) = conv.targetScope, !ids.isEmpty {
+            } else if case let .hosts(ids) = conv.targetScope, !ids.isEmpty {
                 scopeTag(String(localized: "\(ids.count) servers"), icon: "server.rack")
             }
         }

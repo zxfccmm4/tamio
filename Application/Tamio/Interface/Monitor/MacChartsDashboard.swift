@@ -344,7 +344,7 @@ private struct MacAnimatedChartCard: View {
     private var yUpperBound: Double {
         switch yMode {
         case .percentage: return 100
-        case .count(let floor):
+        case let .count(floor):
             let peak = allPoints.map(\.value).max() ?? 0
             return max(floor, ceil(peak * 1.2 / 10) * 10)
         case .byteRate:

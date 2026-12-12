@@ -111,7 +111,7 @@ public final class CloudSync: ObservableObject {
 
     /// The passphrase as it is kept on the device: with the servers and
     /// identities, under the app's master key.
-    private struct Secret: Codable {
+    private struct Secret: Codable, Sendable {
         var passphrase: String
     }
 
@@ -134,6 +134,10 @@ public final class CloudSync: ObservableObject {
     /// Counts the changes to what a round reads, to tell a round that was
     /// overtaken by one.
     private var generation = 0
+    /// Normalized syncable content snapshots so local-only metadata writes
+    /// (`lastConnection`, `lastBanner`, `lastRecentUsed`) do not wake sync.
+    private var lastMachineSyncContent: [RDMachine] = []
+    private var lastIdentitySyncContent: [RDIdentity] = []
     private var observers: Set<AnyCancellable> = []
 
     private init() {
@@ -178,17 +182,32 @@ public final class CloudSync: ObservableObject {
         // Asks iCloud for what it has, well before Settings asks whether
         // there is anything.
         _ = transport.read()
+        lastMachineSyncContent = store.machineGroup.machines.map(\.content)
+        lastIdentitySyncContent = store.identityGroup.identities.map(\.content)
         // Whatever sync carries, changed here.
         let changes = Publishers.MergeMany(
-            store.$machineGroup.dropFirst().map { _ in () }.eraseToAnyPublisher(),
-            store.$identityGroup.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            store.$machineGroup
+                .dropFirst()
+                .filter { [weak self] next in
+                    MainActor.assumeIsolated { self?.machineSyncContentChanged(next.machines) ?? false }
+                }
+                .map { _ in () }
+                .eraseToAnyPublisher(),
+            store.$identityGroup
+                .dropFirst()
+                .filter { [weak self] next in
+                    MainActor.assumeIsolated { self?.identitySyncContentChanged(next.identities) ?? false }
+                }
+                .map { _ in () }
+                .eraseToAnyPublisher(),
             store.$snippetGroup.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             store.$portForwardGroup.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             NotificationCenter.default.publisher(for: KnownHosts.didChange).map { _ in () }.eraseToAnyPublisher(),
             AgentServer.shared.log.$entries.dropFirst().map { _ in () }.eraseToAnyPublisher(),
-            // Every preference ends up in the defaults, whoever keeps it.
+            // Every preference ends up in the defaults, whoever keeps it; coalesce
+            // rapid bursts of unrelated defaults writes before scanning synced keys.
             NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
-                .receive(on: DispatchQueue.main)
+                .debounce(for: .milliseconds(200), scheduler: DispatchQueue.main)
                 .filter { [weak self] _ in
                     MainActor.assumeIsolated { self?.preferencesChanged() ?? false }
                 }
@@ -462,6 +481,24 @@ public final class CloudSync: ObservableObject {
         guard values != preferenceValues else { return false }
         preferenceValues = values
         return true
+    }
+
+    private func machineSyncContentChanged(_ machines: [RDMachine]) -> Bool {
+        let changed = machines.count != lastMachineSyncContent.count
+            || zip(machines, lastMachineSyncContent).contains { $0.content != $1 }
+        if changed {
+            lastMachineSyncContent = machines.map(\.content)
+        }
+        return changed
+    }
+
+    private func identitySyncContentChanged(_ identities: [RDIdentity]) -> Bool {
+        let changed = identities.count != lastIdentitySyncContent.count
+            || zip(identities, lastIdentitySyncContent).contains { $0.content != $1 }
+        if changed {
+            lastIdentitySyncContent = identities.map(\.content)
+        }
+        return changed
     }
 
     private func finish(_ outcome: SyncOutcome) {

@@ -16,10 +16,9 @@ import UIKit
 enum SyncedSettings {
     /// The keys name each preference in iCloud: never change one.
     static var all: [SyncedPreference] {
-        let store = TamioStore.shared
         let defaults = UserDefaults.standard
-        return [
-            .string(
+        return SyncedSettingsCore.makeAll(
+            appearance: .string(
                 AppearancePreference.key,
                 get: { defaults.string(forKey: AppearancePreference.key) ?? AppearancePreference.system.rawValue },
                 set: { raw in
@@ -30,46 +29,16 @@ enum SyncedSettings {
                     appearance.apply()
                 }
             ),
-            SyncedPreference(
-                "sb.moe.tamio.ghosttyConfiguration",
+            ghosttyConfiguration: SyncedPreference(
+                SyncedSettingsCore.ghosttyConfigurationKey,
                 read: { TerminalConfigurationSync.value.map { .data($0) } },
                 write: { if case let .data(data) = $0 { TerminalConfigurationSync.adopt(data) } }
             ),
-            .int(
-                "sb.moe.tamio.terminalFontSize",
-                get: { store.terminalFontSize },
-                set: { if store.terminalFontSize != $0 { store.terminalFontSize = $0 } }
-            ),
-            .bool(
-                "sb.moe.tamio.openInterfaceAutomatically",
-                get: { store.openInterfaceAutomatically },
-                set: { if store.openInterfaceAutomatically != $0 { store.openInterfaceAutomatically = $0 } }
-            ),
-            .bool(
-                "sb.moe.tamio.disableConformation",
-                get: { store.disableConformation },
-                set: { if store.disableConformation != $0 { store.disableConformation = $0 } }
-            ),
-            .bool(
-                FilesPreference.showsHiddenKey,
-                get: { defaults.bool(forKey: FilesPreference.showsHiddenKey) },
-                set: { if defaults.bool(forKey: FilesPreference.showsHiddenKey) != $0 { defaults.set($0, forKey: FilesPreference.showsHiddenKey) } }
-            ),
-            .int(
-                "sb.moe.tamio.timeout",
-                get: { store.timeout },
-                set: { if store.timeout != $0 { store.timeout = $0 } }
-            ),
-            .bool(
+            liveStatus: .bool(
                 LiveStatusCenter.enabledKey,
                 get: { LiveStatusCenter.shared.isEnabled },
                 set: { if LiveStatusCenter.shared.isEnabled != $0 { LiveStatusCenter.shared.isEnabled = $0 } }
-            ),
-            .int(
-                "sb.moe.tamio.monitorInterval",
-                get: { store.monitorInterval },
-                set: { if store.monitorInterval != $0 { store.monitorInterval = $0 } }
-            ),
-        ]
+            )
+        )
     }
 }

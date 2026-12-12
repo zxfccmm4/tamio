@@ -39,6 +39,7 @@ public struct LegacyKeyStore: Sendable {
 
 public struct AES: Sendable {
     private let key: Data
+    private let symmetricKey: SymmetricKey
     private let iv: Data
 
     /// Key material for an engine tried when this one cannot open the data,
@@ -68,19 +69,19 @@ public struct AES: Sendable {
                 kIOMainPortDefault,
                 IOServiceMatching("IOPlatformExpertDevice")
             )
-            if platformExpert > 0,
-               let serialNumber = (
-                   IORegistryEntryCreateCFProperty(
-                       platformExpert,
-                       kIOPlatformSerialNumberKey as CFString,
-                       kCFAllocatorDefault,
-                       0
-                   )
-                   .takeRetainedValue() as? String
-               )
-            {
-                keyBuilder = serialNumber
-                IOObjectRelease(platformExpert)
+            if platformExpert > 0 {
+                defer { IOObjectRelease(platformExpert) }
+                if let serialNumber = (
+                    IORegistryEntryCreateCFProperty(
+                        platformExpert,
+                        kIOPlatformSerialNumberKey as CFString,
+                        kCFAllocatorDefault,
+                        0
+                    )?
+                        .takeRetainedValue() as? String
+                ) {
+                    keyBuilder = serialNumber
+                }
             }
             return makeEngine(key: keyBuilder + keyBuilder + keyBuilder)
         #else
@@ -207,7 +208,7 @@ public struct AES: Sendable {
     /// - Parameters:
     ///   - initKey: 要求足够长 大于或等于 32
     ///   - initIV: 要求足够长 大于或等于 16
-    internal init?(key initKey: String, iv initIV: String) {
+    init?(key initKey: String, iv initIV: String) {
         // 初始化密钥 核查长度要求
         if initKey.count < kCCKeySizeAES128 || initIV.count < kCCBlockSizeAES128 {
             return nil
@@ -232,6 +233,7 @@ public struct AES: Sendable {
         let ivData = Data(initIV.utf8)
         // 储存
         key = keyData
+        symmetricKey = SymmetricKey(data: keyData)
         iv = ivData
     }
 
@@ -244,7 +246,7 @@ public struct AES: Sendable {
 
     public func encrypt(data: Data) -> Data? {
         guard let sealed = try? CryptoKit.AES.GCM.seal(
-            data, using: SymmetricKey(data: key)
+            data, using: symmetricKey
         ).combined else {
             debugPrint("Error: Failed to encrypt data.")
             return nil
@@ -284,9 +286,9 @@ public struct AES: Sendable {
             return legacyDecrypt(data: data)
         }
         guard let box = try? CryptoKit.AES.GCM.SealedBox(
-            combined: data.dropFirst(Self.currentFormatPrefix.count)
-        ),
-            let plain = try? CryptoKit.AES.GCM.open(box, using: SymmetricKey(data: key))
+                  combined: data.dropFirst(Self.currentFormatPrefix.count)
+              ),
+              let plain = try? CryptoKit.AES.GCM.open(box, using: symmetricKey)
         else {
             return nil
         }

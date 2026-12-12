@@ -274,18 +274,42 @@ public final class TransferJob: ObservableObject, Identifiable {
     final class RollingSpeedMeter: @unchecked Sendable {
         private let lock = NSLock()
         private var samples: [(time: TimeInterval, bytes: Int64)] = []
+        private var headIndex = 0
         private let window: TimeInterval = 3.0
 
         func record(totalBytes: Int64, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Int {
             lock.lock()
             defer { lock.unlock() }
             samples.append((now, totalBytes))
-            while samples.count > 2, now - samples[0].time > window {
-                samples.removeFirst()
+            while samples.count - headIndex > 2, now - samples[headIndex].time > window {
+                headIndex += 1
             }
-            guard let first = samples.first, now - first.time > 0.05 else { return 0 }
+            if headIndex > 64, headIndex * 2 >= samples.count {
+                samples.removeFirst(headIndex)
+                headIndex = 0
+            }
+            guard headIndex < samples.count else { return 0 }
+            let first = samples[headIndex]
+            guard now - first.time > 0.05 else { return 0 }
             let deltaBytes = max(0, totalBytes - first.bytes)
             return Int(Double(deltaBytes) / (now - first.time))
+        }
+    }
+
+    private final class ProgressThrottle: @unchecked Sendable {
+        private let lock = NSLock()
+        private var lastReport: TimeInterval = 0
+        private let minInterval: TimeInterval = 0.1
+
+        func shouldEmit(force: Bool) -> Bool {
+            let now = ProcessInfo.processInfo.systemUptime
+            lock.lock()
+            defer { lock.unlock() }
+            if force || now - lastReport >= minInterval {
+                lastReport = now
+                return true
+            }
+            return false
         }
     }
 
@@ -303,7 +327,9 @@ public final class TransferJob: ObservableObject, Identifiable {
         let useSudoTo = useSudoTo
         let sudoPasswordTo = sudoPasswordTo
         let timeout = TamioStore.shared.timeoutNumber
-        let report: @Sendable (String, Int64, Int64, Int) -> Void = { file, done, total, speed in
+        let reportThrottle = ProgressThrottle()
+        let report: @Sendable (String, Int64, Int64, Int, Bool) -> Void = { file, done, total, speed, force in
+            guard reportThrottle.shouldEmit(force: force) else { return }
             Task { @MainActor in
                 job.currentFile = file
                 job.doneBytes = done
@@ -355,11 +381,11 @@ public final class TransferJob: ObservableObject, Identifiable {
                 let tally = Tally()
                 let progress: NSRemoteFileTransferProgressBlock = { file, progress, speed in
                     let done = tally.update(file: file, completed: progress.completedUnitCount)
-                    report((file as NSString).lastPathComponent, done, done - progress.completedUnitCount + progress.totalUnitCount, speed)
+                    report((file as NSString).lastPathComponent, done, done - progress.completedUnitCount + progress.totalUnitCount, speed, false)
                 }
-                /// Downloads a single regular file into a `.tamio-part` staging file with
-                /// resume manifest support, chunk-level retry on transient disconnects, and
-                /// adaptive parallel streams for large files.
+                // Downloads a single regular file into a `.tamio-part` staging file with
+                // resume manifest support, chunk-level retry on transient disconnects, and
+                // adaptive parallel streams for large files.
                 func downloadRegularFile(
                     remotePath: String,
                     localTarget: String,
@@ -430,7 +456,7 @@ public final class TransferJob: ObservableObject, Identifiable {
                     )
                     if initialDoneBytes > 0 {
                         let done = tally.update(file: remotePath, completed: initialDoneBytes)
-                        report(displayName, done, done - initialDoneBytes + fileSize, 0)
+                        report(displayName, done, done - initialDoneBytes + fileSize, 0, true)
                     }
 
                     if !remainingChunks.isEmpty {
@@ -465,8 +491,8 @@ public final class TransferJob: ObservableObject, Identifiable {
                                     if ownsShell { close(workerShell) }
                                 }
 
-                                while flag.value {
-                                    guard let chunk = queue.claimNext(shouldContinue: { flag.value }) else { break }
+                                while flag.value, !queue.hasAborted {
+                                    guard let firstChunk = queue.claimNext(shouldContinue: { flag.value }) else { break }
 
                                     if let current = workerShell, !(current.isConnected && current.isAuthenticated && current.isConnectedFileTransfer) {
                                         if ownsShell {
@@ -495,14 +521,14 @@ public final class TransferJob: ObservableObject, Identifiable {
                                             }
                                             if !sftpOK {
                                                 let err = primary.getLastFileTransferError() ?? primary.getLastError() ?? String(localized: "Could not reconnect to \(side.0.name).")
-                                                queue.fail(chunk, error: err)
+                                                queue.fail(firstChunk, error: err)
                                                 Thread.sleep(forTimeInterval: 1.0)
                                                 continue
                                             }
                                         } else {
                                             let (reopened, err) = open(side, useSudo: useSudo, sudoPassword: sudoPassword)
                                             guard let reopened else {
-                                                queue.requeueWithoutPenalty(chunk, fallbackError: err)
+                                                queue.requeueWithoutPenalty(firstChunk, fallbackError: err)
                                                 return
                                             }
                                             workerShell = reopened
@@ -510,32 +536,69 @@ public final class TransferJob: ObservableObject, Identifiable {
                                     }
 
                                     guard let activeShell = workerShell else { return }
-                                    let ok = activeShell.requestDownloadRange(
+                                    // Keep one remote SFTP file handle, local descriptor, and
+                                    // 512 KiB buffer open across consecutive chunks on this worker.
+                                    var pendingFirst: ChunkedDownloadPlan.Chunk? = firstChunk
+                                    var activeChunks: [Int: ChunkedDownloadPlan.Chunk] = [:]
+                                    let ok = activeShell.requestDownloadChunks(
                                         fromFileAndWait: remotePath,
                                         toLocalPath: partPaths.part,
-                                        offset: UInt64(chunk.offset),
-                                        length: UInt64(chunk.length),
-                                        onProgress: { chunkBytes in
-                                            let fileDone = queue.updateInFlight(chunkIndex: chunk.index, bytes: chunkBytes)
+                                        nextChunk: { outOffset, outLength, outIndex in
+                                            let next: ChunkedDownloadPlan.Chunk?
+                                            if let first = pendingFirst {
+                                                pendingFirst = nil
+                                                next = first
+                                            } else {
+                                                next = queue.claimNext(shouldContinue: { flag.value })
+                                            }
+                                            guard let chunk = next else { return false }
+                                            activeChunks[chunk.index] = chunk
+                                            outOffset.pointee = UInt64(chunk.offset)
+                                            outLength.pointee = UInt64(chunk.length)
+                                            outIndex.pointee = chunk.index
+                                            return true
+                                        },
+                                        onChunkProgress: { chunkIndex, chunkBytes in
+                                            let fileDone = queue.updateInFlight(chunkIndex: chunkIndex, bytes: chunkBytes)
                                             let done = tally.update(file: remotePath, completed: fileDone)
                                             let speed = speedMeter.record(totalBytes: fileDone)
-                                            report(displayName, done, done - fileDone + fileSize, speed)
+                                            report(displayName, done, done - fileDone + fileSize, speed, false)
+                                        },
+                                        onChunkComplete: { chunkIndex in
+                                            if let chunk = activeChunks.removeValue(forKey: chunkIndex) {
+                                                let fileDone = queue.markCompleted(chunk)
+                                                let done = tally.update(file: remotePath, completed: fileDone)
+                                                let speed = speedMeter.record(totalBytes: fileDone)
+                                                report(displayName, done, done - fileDone + fileSize, speed, false)
+                                            }
+                                        },
+                                        onChunkFail: { chunkIndex, err in
+                                            guard flag.value else { return false }
+                                            let reason = err ?? String(localized: "\(displayName) could not be downloaded.")
+                                            if let chunk = activeChunks.removeValue(forKey: chunkIndex) {
+                                                return queue.fail(chunk, error: reason)
+                                            }
+                                            return false
                                         },
                                         withContinuationHandler: { flag.value && !queue.hasAborted }
                                     )
 
-                                    if ok {
-                                        let fileDone = queue.markCompleted(chunk)
-                                        let done = tally.update(file: remotePath, completed: fileDone)
-                                        let speed = speedMeter.record(totalBytes: fileDone)
-                                        report(displayName, done, done - fileDone + fileSize, speed)
-                                    } else {
+                                    if let unconsumed = pendingFirst {
+                                        // Remote file open failed before the first chunk started.
                                         if !flag.value { break }
                                         let err = activeShell.getLastFileTransferError()
                                             ?? activeShell.getLastError()
                                             ?? String(localized: "\(displayName) could not be downloaded.")
-                                        let shouldRetry = queue.fail(chunk, error: err)
-                                        if !shouldRetry { break }
+                                        if !queue.fail(unconsumed, error: err) { break }
+                                        Thread.sleep(forTimeInterval: 1.0)
+                                    } else if !ok {
+                                        for (_, leftover) in activeChunks where flag.value {
+                                            let err = activeShell.getLastFileTransferError()
+                                                ?? activeShell.getLastError()
+                                                ?? String(localized: "\(displayName) could not be downloaded.")
+                                            _ = queue.fail(leftover, error: err)
+                                        }
+                                        if !flag.value || queue.hasAborted { break }
                                         Thread.sleep(forTimeInterval: 1.0)
                                     }
                                 }
@@ -568,7 +631,7 @@ public final class TransferJob: ObservableObject, Identifiable {
                         }
                     }
                     let finalDone = tally.finishFile(name: remotePath, totalBytes: fileSize)
-                    report(displayName, finalDone, finalDone, speedMeter.record(totalBytes: fileSize))
+                    report(displayName, finalDone, finalDone, speedMeter.record(totalBytes: fileSize), true)
                     return nil
                 }
                 switch direction {

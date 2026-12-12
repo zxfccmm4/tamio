@@ -229,7 +229,7 @@ final class ProcParsersTests: XCTestCase {
         for section in ["cpu-a", "net-a", "disk-a", "wait"] {
             XCTAssertFalse(script.contains(marker(section)), "unexpected marker for \(section)")
         }
-        for section in ["cpu-b", "net-b", "disk-b", "mem", "df", "uptime", "loadavg", "ncpu"] {
+        for section in ["cpu-b", "net-b", "disk-b", "mem", "df", "uptime", "loadavg"] {
             XCTAssertTrue(script.contains(marker(section)), "missing marker for \(section)")
         }
         // The Mac's top samples twice on its own.
@@ -238,7 +238,7 @@ final class ProcParsersTests: XCTestCase {
 
     func testMonitorScriptSummaryReadsOnlyWhatTheCardsShow() {
         let script = ServerStatus.monitorScript(includeStatic: false, scope: .summary)
-        for section in ["disk-a", "disk-b", "snmp", "addr"] {
+        for section in ["disk-a", "disk-b", "snmp", "addr", "ncpu"] {
             XCTAssertFalse(script.contains(marker(section)), "unexpected marker for \(section)")
         }
         XCTAssertFalse(script.contains("diskstats"))
@@ -246,7 +246,7 @@ final class ProcParsersTests: XCTestCase {
         // The first row of /proc/stat is the total; no per-core rows.
         XCTAssertTrue(script.contains("read -r TAMIO_LINE < /proc/stat"))
         XCTAssertFalse(script.contains("case \"$TAMIO_LINE\" in cpu*)"))
-        for section in ["cpu-a", "net-a", "cpu-b", "net-b", "mem", "df", "uptime", "loadavg", "ncpu"] {
+        for section in ["cpu-a", "net-a", "cpu-b", "net-b", "mem", "df", "uptime", "loadavg"] {
             XCTAssertTrue(script.contains(marker(section)), "missing marker for \(section)")
         }
     }
@@ -255,7 +255,30 @@ final class ProcParsersTests: XCTestCase {
         let script = ServerStatus.monitorScript(includeStatic: false)
         XCTAssertFalse(script.contains("os-release"))
         XCTAssertFalse(script.contains("hostname"))
+        XCTAssertFalse(script.contains("ncpu"))
         XCTAssertEqual(count("/bin/sleep 1", in: script), 1)
+    }
+
+    func testGraphicsInfoCSVParserHandlesMultiGPUAndUnavailable() {
+        let csv = """
+        GPU-1111, NVIDIA GeForce RTX 4090, 24564, 4096, 20468, 95.02.3C.00.01, 42, 65, 31, 550.54.15
+        GPU-2222, NVIDIA A100-SXM4-80GB, 81920, 1024, 80896, 92.00.36.00.01, [N/A], 12, 4, 550.54.15
+        """
+        guard case let .available(info) = ServerStatus.GraphicsInfo.parseCSV(csv) else {
+            return XCTFail("expected available GPU info")
+        }
+        XCTAssertEqual(info.version, "550.54.15")
+        XCTAssertEqual(info.units.count, 2)
+        XCTAssertEqual(info.units[0].name, "NVIDIA GeForce RTX 4090")
+        XCTAssertEqual(info.units[0].memory.total, 24564)
+        XCTAssertEqual(info.units[0].memory.used, 4096)
+        XCTAssertEqual(info.units[0].fan_speed, "42 %")
+        XCTAssertEqual(info.units[0].utilization.gpu_util, 65)
+        XCTAssertEqual(info.units[1].fan_speed, "N/A")
+        XCTAssertEqual(info.units[1].utilization.memory_util, 4)
+
+        XCTAssertEqual(ServerStatus.GraphicsInfo.parseCSV(ServerStatus.noNvidiaGPUSentinel), .unavailable)
+        XCTAssertEqual(ServerStatus.GraphicsInfo.parseCSV(""), .transientFailure)
     }
 
     func testSampleReuseEnforcesScopeAndFreshnessWindow() {

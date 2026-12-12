@@ -8,9 +8,9 @@
 //  and search as a toolbar search field.
 //
 
+import SwiftUI
 import TamioDesign
 import TamioModule
-import SwiftUI
 
 struct PageScaffold<Leading: View, Trailing: View, Header: View, Content: View>: View {
     let scrolls: Bool
@@ -120,12 +120,12 @@ extension EnvironmentValues {
 extension View {
     /// Navigation controls at the leading edge, actions at the trailing edge, and
     /// the page's one primary action after them, apart.
-    func pageToolbar<Leading: View, Trailing: View>(
+    func pageToolbar(
         primary: ToolbarAction? = nil,
         trailingMetrics: ToolbarCapsuleMetrics = .group,
         search: (text: Binding<String>, prompt: LocalizedStringKey)? = nil,
-        @ViewBuilder leading: () -> Leading,
-        @ViewBuilder trailing: () -> Trailing
+        @ViewBuilder leading: () -> some View,
+        @ViewBuilder trailing: () -> some View
     ) -> some View {
         modifier(PageToolbar(leading: leading(), trailing: trailing(), primary: primary, trailingMetrics: trailingMetrics, search: search))
     }
@@ -144,8 +144,8 @@ private struct PageToolbar<Leading: View, Trailing: View>: ViewModifier {
     private var hasLeading: Bool { Leading.self != EmptyView.self }
     private var hasTrailing: Bool { Trailing.self != EmptyView.self || primary != nil }
 
-    // The condition sits inside the toolbar builder: switching the page's own
-    // identity would rebuild it (and its terminal view) on every switch.
+    /// The condition sits inside the toolbar builder: switching the page's own
+    /// identity would rebuild it (and its terminal view) on every switch.
     func body(content: Content) -> some View {
         content
             .rxPlainToolbar {

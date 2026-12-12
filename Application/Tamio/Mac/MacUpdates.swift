@@ -15,41 +15,42 @@
 import AppKit
 import Sparkle
 
+@MainActor
 extension Mac {
-    @MainActor private static var updaterController: SPUStandardUpdaterController?
-    @MainActor private static let reminders = UpdateReminders()
+    private static var updaterController: SPUStandardUpdaterController?
+    private static let reminders = UpdateReminders()
 
-    @MainActor static func startUpdater() {
+    static func startUpdater() {
         guard updaterController == nil else { return }
         updaterController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: reminders, userDriverDelegate: reminders)
     }
 
-    @MainActor static func checkForUpdates() {
+    static func checkForUpdates() {
         startUpdater()
         updaterController?.checkForUpdates(nil)
     }
 
-    @MainActor static var canCheckForUpdates: Bool {
+    static var canCheckForUpdates: Bool {
         updaterController?.updater.canCheckForUpdates ?? false
     }
 
-    @MainActor static var automaticallyChecksForUpdates: Bool {
+    static var automaticallyChecksForUpdates: Bool {
         get { updaterController?.updater.automaticallyChecksForUpdates ?? false }
         set { updaterController?.updater.automaticallyChecksForUpdates = newValue }
     }
 
-    @MainActor static var automaticallyDownloadsUpdates: Bool {
+    static var automaticallyDownloadsUpdates: Bool {
         get { updaterController?.updater.automaticallyDownloadsUpdates ?? false }
         set { updaterController?.updater.automaticallyDownloadsUpdates = newValue }
     }
 
-    @MainActor static var lastUpdateCheck: Date? {
+    static var lastUpdateCheck: Date? {
         updaterController?.updater.lastUpdateCheckDate
     }
 
     /// Called with the version a scheduled check found, and with nil once it
     /// is dealt with.
-    @MainActor static func setUpdateNotice(_ handler: @escaping (String?) -> Void) {
+    static func setUpdateNotice(_ handler: @escaping (String?) -> Void) {
         reminders.notice = handler
     }
 }
@@ -84,9 +85,9 @@ extension UpdateReminders: SPUUpdaterDelegate {
     /// instead of the release's, to look at the update window.
     func feedURLString(for _: SPUUpdater) -> String? {
         #if DEBUG
-            return ProcessInfo.processInfo.environment["TAMIO_UPDATE_FEED"]
+            ProcessInfo.processInfo.environment["TAMIO_UPDATE_FEED"]
         #else
-            return nil
+            nil
         #endif
     }
 }

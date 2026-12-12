@@ -9,25 +9,19 @@
 //
 
 import AssistantKit
-import ImageIO
+import CoreGraphics
 import SwiftUI
 import UniformTypeIdentifiers
-
-#if os(macOS)
-import AppKit
-#elseif canImport(UIKit)
-import UIKit
-#endif
 
 public extension AssistantConversationCapture.LayoutPreset {
     var localizedShortTitle: String {
         switch self {
         case .small:
-            return String(localized: "Small", bundle: .module)
+            String(localized: "Small", bundle: .module)
         case .medium:
-            return String(localized: "Medium", bundle: .module)
+            String(localized: "Medium", bundle: .module)
         case .large:
-            return String(localized: "Large", bundle: .module)
+            String(localized: "Large", bundle: .module)
         }
     }
 
@@ -45,10 +39,10 @@ private struct ExportedPNGDocument: FileDocument {
     }
 
     init(configuration: ReadConfiguration) throws {
-        self.data = configuration.file.regularFileContents ?? Data()
+        data = configuration.file.regularFileContents ?? Data()
     }
 
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+    func fileWrapper(configuration _: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
     }
 }
@@ -63,13 +57,19 @@ public struct AssistantConversationExportSheet: View {
     public let subtitle: String?
     public let messages: [AssistantChatMessage]
 
+    private struct RenderKey: Equatable {
+        let preset: AssistantConversationCapture.LayoutPreset
+        let isDark: Bool
+    }
+
     @State private var preset: AssistantConversationCapture.LayoutPreset = .medium
-    @State private var exportDarkMode: Bool = false
-    @State private var didInitializeAppearance = false
+    @State private var exportDarkModeOverride: Bool?
+    @State private var previewImage: Image?
     @State private var renderedPNG: Data?
     @State private var pixelSize: CGSize = .zero
     @State private var isRendering = false
     @State private var copied = false
+    @State private var copyFeedbackTask: Task<Void, Never>?
     @State private var showFileExporter = false
     @State private var exportError: String?
 
@@ -91,8 +91,19 @@ public struct AssistantConversationExportSheet: View {
         return cleaned.isEmpty ? "Conversation" : cleaned
     }
 
+    private var isExportDarkMode: Bool {
+        exportDarkModeOverride ?? (environmentColorScheme == .dark)
+    }
+
+    private var exportDarkModeBinding: Binding<Bool> {
+        Binding(
+            get: { isExportDarkMode },
+            set: { exportDarkModeOverride = $0 }
+        )
+    }
+
     private var exportColorScheme: ColorScheme {
-        exportDarkMode ? .dark : .light
+        isExportDarkMode ? .dark : .light
     }
 
     public var body: some View {
@@ -106,45 +117,43 @@ public struct AssistantConversationExportSheet: View {
             }
             .navigationTitle(String(localized: "Export Conversation Image", bundle: .module))
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+                .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Done", bundle: .module)) { dismiss() }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(String(localized: "Done", bundle: .module)) { dismiss() }
+                    }
                 }
-            }
         }
         .tint(theme.accentColor)
         #if os(macOS)
-        .frame(minWidth: 560, idealWidth: 640, minHeight: 520, idealHeight: 620)
+            .frame(minWidth: 560, idealWidth: 640, minHeight: 520, idealHeight: 620)
         #endif
-        .onAppear {
-            if !didInitializeAppearance {
-                exportDarkMode = (environmentColorScheme == .dark)
-                didInitializeAppearance = true
+            .task(id: RenderKey(preset: preset, isDark: isExportDarkMode)) {
+                await renderPreview(preset: preset, scheme: exportColorScheme)
             }
-            renderPreview()
-        }
-        .onChange(of: preset) { _, _ in renderPreview() }
-        .onChange(of: exportDarkMode) { _, _ in renderPreview() }
-        .fileExporter(
-            isPresented: $showFileExporter,
-            document: ExportedPNGDocument(data: renderedPNG ?? Data()),
-            contentType: .png,
-            defaultFilename: sanitizedFileName
-        ) { result in
-            if case let .failure(error) = result {
-                exportError = error.localizedDescription
+            .onDisappear {
+                copyFeedbackTask?.cancel()
+                copyFeedbackTask = nil
             }
-        }
-        .alert(
-            String(localized: "Error", bundle: .module),
-            isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })
-        ) {
-            Button(String(localized: "OK", bundle: .module), role: .cancel) {}
-        } message: {
-            Text(exportError ?? "")
-        }
+            .fileExporter(
+                isPresented: $showFileExporter,
+                document: ExportedPNGDocument(data: renderedPNG ?? Data()),
+                contentType: .png,
+                defaultFilename: sanitizedFileName
+            ) { result in
+                if case let .failure(error) = result {
+                    exportError = error.localizedDescription
+                }
+            }
+            .alert(
+                String(localized: "Error", bundle: .module),
+                isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })
+            ) {
+                Button(String(localized: "OK", bundle: .module), role: .cancel) {}
+            } message: {
+                Text(exportError ?? "")
+            }
     }
 
     private var controlsBar: some View {
@@ -157,7 +166,7 @@ public struct AssistantConversationExportSheet: View {
             .labelsHidden()
             .pickerStyle(.segmented)
 
-            Picker(String(localized: "Appearance", bundle: .module), selection: $exportDarkMode) {
+            Picker(String(localized: "Appearance", bundle: .module), selection: exportDarkModeBinding) {
                 Image(systemName: "sun.max").tag(false)
                 Image(systemName: "moon").tag(true)
             }
@@ -173,9 +182,9 @@ public struct AssistantConversationExportSheet: View {
         ZStack {
             Color.primary.opacity(0.04)
 
-            if isRendering && renderedPNG == nil {
+            if isRendering, previewImage == nil {
                 ProgressView(String(localized: "Rendering image…", bundle: .module))
-            } else if let png = renderedPNG, let image = platformImage(from: png) {
+            } else if let image = previewImage {
                 ScrollView([.vertical]) {
                     image
                         .resizable()
@@ -207,6 +216,10 @@ public struct AssistantConversationExportSheet: View {
                 Text("\(dims)\(bytes)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
+            } else if pixelSize.width > 0 {
+                Text("\(Int(pixelSize.width))×\(Int(pixelSize.height))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
             }
 
             Spacer(minLength: 8)
@@ -216,8 +229,10 @@ public struct AssistantConversationExportSheet: View {
                 AssistantPasteboard.copyImage(png)
                 AssistantHaptics.play(.success, strength: hapticStrength)
                 copied = true
-                Task { @MainActor in
+                copyFeedbackTask?.cancel()
+                copyFeedbackTask = Task { @MainActor in
                     try? await Task.sleep(for: .seconds(1.5))
+                    guard !Task.isCancelled else { return }
                     copied = false
                 }
             } label: {
@@ -243,45 +258,38 @@ public struct AssistantConversationExportSheet: View {
         .padding(.vertical, 10)
     }
 
-    private func renderPreview() {
+    private func renderPreview(
+        preset currentPreset: AssistantConversationCapture.LayoutPreset,
+        scheme currentScheme: ColorScheme
+    ) async {
         isRendering = true
-        let currentPreset = preset
-        let currentScheme = exportColorScheme
-        let currentTheme = theme
-        Task { @MainActor in
-            await Task.yield()
-            let png = AssistantConversationCapture.renderPNGData(
-                title: title,
-                subtitle: subtitle,
-                messages: messages,
-                theme: currentTheme,
-                colorScheme: currentScheme,
-                preset: currentPreset
-            )
-            renderedPNG = png
-            pixelSize = png.flatMap(Self.readPNGDimensions) ?? .zero
+        renderedPNG = nil
+        await Task.yield()
+        guard !Task.isCancelled else { return }
+
+        guard let cgImage = AssistantConversationCapture.renderCGImage(
+            title: title,
+            subtitle: subtitle,
+            messages: messages,
+            theme: theme,
+            colorScheme: currentScheme,
+            preset: currentPreset
+        ) else {
+            previewImage = nil
+            pixelSize = .zero
             isRendering = false
+            return
         }
-    }
 
-    private static func readPNGDimensions(_ data: Data) -> CGSize? {
-        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
-              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
-              let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
-              let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue
-        else { return nil }
-        return CGSize(width: w, height: h)
-    }
+        guard !Task.isCancelled else { return }
+        pixelSize = CGSize(width: cgImage.width, height: cgImage.height)
+        previewImage = Image(decorative: cgImage, scale: 2.0)
 
-    private func platformImage(from data: Data) -> Image? {
-        #if os(macOS)
-        guard let nsImage = NSImage(data: data) else { return nil }
-        return Image(nsImage: nsImage)
-        #elseif canImport(UIKit)
-        guard let uiImage = UIImage(data: data) else { return nil }
-        return Image(uiImage: uiImage)
-        #else
-        return nil
-        #endif
+        let png = await Task.detached(priority: .userInitiated) {
+            AssistantConversationCapture.encodePNG(cgImage)
+        }.value
+        guard !Task.isCancelled else { return }
+        renderedPNG = png
+        isRendering = false
     }
 }

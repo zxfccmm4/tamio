@@ -5,8 +5,8 @@
 //  The server picker (Open Terminals, Run snippet, Port Forward) and the identity picker.
 //
 
-import TamioModule
 import SwiftUI
+import TamioModule
 
 struct ServerPickerSheet: View {
     let title: LocalizedStringKey

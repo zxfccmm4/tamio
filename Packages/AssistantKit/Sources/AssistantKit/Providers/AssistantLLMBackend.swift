@@ -109,17 +109,18 @@ public actor AssistantLocalInferenceQueue {
     }
 
     private var activePermitID: UUID?
+    private var isOffloading = false
     private var waiters: [Waiter] = []
     private var offloadWaiters: [CheckedContinuation<Void, Never>] = []
     private var offloadHandler: (@Sendable () async -> Void)?
 
     public init(onOffload: (@Sendable () async -> Void)? = nil) {
-        self.offloadHandler = onOffload
+        offloadHandler = onOffload
     }
 
     /// Updates the cooperative offload callback invoked by `requestOffload()`.
     public func setOffloadHandler(_ handler: (@Sendable () async -> Void)?) {
-        self.offloadHandler = handler
+        offloadHandler = handler
     }
 
     /// True while a local inference permit is currently checked out.
@@ -145,6 +146,10 @@ public actor AssistantLocalInferenceQueue {
         let waiterID = UUID()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
                 if activePermitID == nil {
                     let permit = Permit()
                     activePermitID = permit.id
@@ -188,16 +193,23 @@ public actor AssistantLocalInferenceQueue {
     }
 
     /// Waits for the queue to become idle (if busy) and then invokes the configured
-    /// offload handler to release local model weights / GPU buffers.
+    /// offload handler to release local model weights / GPU buffers under exclusive access.
     public func requestOffload() async {
-        if activePermitID != nil {
+        while activePermitID != nil || isOffloading {
             await withCheckedContinuation { continuation in
-                if activePermitID == nil {
+                if activePermitID == nil, !isOffloading {
                     continuation.resume()
                 } else {
                     offloadWaiters.append(continuation)
                 }
             }
+        }
+        let offloadPermit = Permit()
+        activePermitID = offloadPermit.id
+        isOffloading = true
+        defer {
+            isOffloading = false
+            release(offloadPermit)
         }
         await offloadHandler?()
     }

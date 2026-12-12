@@ -20,11 +20,11 @@ public enum RXStatus: Equatable {
 
     public var color: Color {
         switch self {
-        case .success: return .rxSuccess
-        case .running: return .rxAccent
-        case .warning: return .rxWarning
-        case .danger: return .rxDanger
-        case .off: return .rxInkTertiary
+        case .success: .rxSuccess
+        case .running: .rxAccent
+        case .warning: .rxWarning
+        case .danger: .rxDanger
+        case .off: .rxInkTertiary
         }
     }
 }
@@ -79,7 +79,7 @@ public struct RXTag: View {
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ text: S, systemImage: String? = nil, style: Style = .neutral) {
+    public init(_ text: some StringProtocol, systemImage: String? = nil, style: Style = .neutral) {
         self.text = Text(verbatim: String(text))
         self.systemImage = systemImage
         self.style = style
@@ -106,9 +106,9 @@ public struct RXTag: View {
 
     private var foreground: Color {
         switch style {
-        case .neutral: return .rxInkSecondary
-        case .accent: return .rxAccent
-        case .warning: return .rxWarning
+        case .neutral: .rxInkSecondary
+        case .accent: .rxAccent
+        case .warning: .rxWarning
         }
     }
 }

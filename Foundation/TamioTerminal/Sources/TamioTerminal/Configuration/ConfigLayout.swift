@@ -39,7 +39,7 @@ struct ConfigLayout {
 
         init(_ id: String, _ title: String, _ items: [Item]) {
             self.id = id
-            self.englishTitle = title
+            englishTitle = title
             self.items = items
         }
 
@@ -73,7 +73,7 @@ struct ConfigLayout {
 
         init(id: String, title: String, icon: String, section: Section, groups: [Group]) {
             self.id = id
-            self.englishTitle = title
+            englishTitle = title
             self.icon = icon
             self.section = section
             self.groups = groups

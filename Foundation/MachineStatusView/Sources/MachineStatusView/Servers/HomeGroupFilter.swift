@@ -28,17 +28,17 @@ public enum HomeGroupFilter: Hashable, RawRepresentable, Sendable {
 
     public var rawValue: String {
         switch self {
-        case .all: return "all"
-        case .ungrouped: return "ungrouped"
-        case let .group(name): return "group:" + name
+        case .all: "all"
+        case .ungrouped: "ungrouped"
+        case let .group(name): "group:" + name
         }
     }
 
     public func includes(_ machine: RDMachine) -> Bool {
         switch self {
-        case .all: return true
-        case .ungrouped: return machine.group.isEmpty
-        case let .group(name): return machine.group == name
+        case .all: true
+        case .ungrouped: machine.group.isEmpty
+        case let .group(name): machine.group == name
         }
     }
 
@@ -46,11 +46,11 @@ public enum HomeGroupFilter: Hashable, RawRepresentable, Sendable {
     public func resolved(in machines: [RDMachine]) -> HomeGroupFilter {
         switch self {
         case .all:
-            return .all
+            .all
         case .ungrouped:
-            return machines.contains { $0.group.isEmpty } ? .ungrouped : .all
+            machines.contains { $0.group.isEmpty } ? .ungrouped : .all
         case let .group(name):
-            return machines.contains { $0.group == name } ? self : .all
+            machines.contains { $0.group == name } ? self : .all
         }
     }
 
@@ -65,9 +65,9 @@ public enum HomeGroupFilter: Hashable, RawRepresentable, Sendable {
     /// What to say when a search leaves nothing.
     public func noMatchTitle(for search: String) -> LocalizedStringKey {
         switch self {
-        case .all: return "No servers match “\(search)”"
-        case .ungrouped: return "No servers in no group match “\(search)”"
-        case let .group(name): return "No servers in \(name) match “\(search)”"
+        case .all: "No servers match “\(search)”"
+        case .ungrouped: "No servers in no group match “\(search)”"
+        case let .group(name): "No servers in \(name) match “\(search)”"
         }
     }
 }
@@ -110,9 +110,9 @@ public struct HomeGroupSwitcher: View {
 
         var title: LocalizedStringKey {
             switch filter {
-            case .all: return "All"
-            case .ungrouped: return "No Group"
-            case let .group(name): return LocalizedStringKey(name)
+            case .all: "All"
+            case .ungrouped: "No Group"
+            case let .group(name): LocalizedStringKey(name)
             }
         }
     }

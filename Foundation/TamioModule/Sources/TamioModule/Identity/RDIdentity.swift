@@ -47,7 +47,7 @@ public struct RDIdentity: Codable, Identifiable, Equatable, Sendable {
     public var group: String
     public var authenticAutomatically: Bool
 
-    // reserved for future use
+    /// reserved for future use
     public var attachment: [String: String]
 
     public func shortDescription() -> String {

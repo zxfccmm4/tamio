@@ -109,10 +109,10 @@ private struct HomeContent: View {
         filterStore.selection.machines(in: store, search: search)
     }
 
-    private var arranged: (visible: [RDMachine], hiddenOfflineCount: Int) {
-        let _ = orderWatcher.revision
+    private func arrange(_ machines: [RDMachine]) -> (visible: [RDMachine], hiddenOfflineCount: Int) {
+        _ = orderWatcher.revision
         return displayStore.arrange(
-            groupFilteredMachines,
+            machines,
             sessionLookup: { live.session(for: $0) },
             liveEnabled: live.isEnabled
         )
@@ -139,10 +139,13 @@ private struct HomeContent: View {
     }
 
     var body: some View {
-        let visibleIDs = arranged.visible.map(\.id)
+        let allMachines = store.machineGroup.machines
+        let groupMachines = groupFilteredMachines
+        let arrangedResult = arrange(groupMachines)
+        let visibleIDs = arrangedResult.visible.map(\.id)
         HStack(alignment: .top, spacing: 0) {
             ScrollView {
-                cardsGrid
+                cardsGrid(allMachines: allMachines, groupMachines: groupMachines, arranged: arrangedResult)
                     .padding(.horizontal, RX.Space.s4)
                     .padding(.top, RX.Space.s2)
                     .padding(.bottom, RX.Space.s6)
@@ -150,7 +153,7 @@ private struct HomeContent: View {
             }
             .frame(minWidth: 320 + RX.Space.s4 * 2, maxWidth: .infinity)
 
-            if let selection, store.machineGroup.machines.contains(where: { $0.id == selection }) {
+            if let selection, store.machineGroup[selection].isNotPlaceholder() {
                 ServerInspector(machine: selection) { self.selection = nil }
                     .frame(width: inspectorWidth)
                     .transition(.move(edge: .trailing).combined(with: .opacity)
@@ -191,8 +194,11 @@ private struct HomeContent: View {
     }
 
     @ViewBuilder
-    private var cardsGrid: some View {
-        let allMachines = store.machineGroup.machines
+    private func cardsGrid(
+        allMachines: [RDMachine],
+        groupMachines: [RDMachine],
+        arranged: (visible: [RDMachine], hiddenOfflineCount: Int)
+    ) -> some View {
         if allMachines.isEmpty {
             VStack(spacing: 12) {
                 Image(systemName: "server.rack")
@@ -211,7 +217,6 @@ private struct HomeContent: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 80)
         } else {
-            let groupMachines = groupFilteredMachines
             if groupMachines.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
@@ -224,9 +229,8 @@ private struct HomeContent: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 72)
             } else {
-                let result = arranged
-                let machines = result.visible
-                let hiddenOfflineCount = result.hiddenOfflineCount
+                let machines = arranged.visible
+                let hiddenOfflineCount = arranged.hiddenOfflineCount
                 let dashboardSessions = groupMachines.compactMap { live.session(for: $0.id) }
                 let redacted = store.machineRedacted
                 let showNotes = store.showServerNotes
@@ -2152,7 +2156,7 @@ private struct MacServerListTableCard: View {
     let onMoveToBottom: (RDMachine.ID) -> Void
 
     var body: some View {
-        let headerBg: Color = Color.rxSurfaceSunken.opacity(0.55)
+        let headerBg = Color.rxSurfaceSunken.opacity(0.55)
         return VStack(spacing: 0) {
             // Crisp aligned column header strip
             HStack(spacing: 14) {

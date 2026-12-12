@@ -211,7 +211,7 @@ struct TamioSessionLiveActivity: Widget {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(
-            (phase == .awaitingApproval ? accent.opacity(0.18) : Color.white.opacity(0.08)),
+            phase == .awaitingApproval ? accent.opacity(0.18) : Color.white.opacity(0.08),
             in: RoundedRectangle(cornerRadius: 10, style: .continuous)
         )
         .overlay {
@@ -558,7 +558,7 @@ private struct LockScreenLiveActivityView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background(
-                (phase == .awaitingApproval ? accent.opacity(0.18) : Color.white.opacity(0.07)),
+                phase == .awaitingApproval ? accent.opacity(0.18) : Color.white.opacity(0.07),
                 in: RoundedRectangle(cornerRadius: 11, style: .continuous)
             )
             .overlay {

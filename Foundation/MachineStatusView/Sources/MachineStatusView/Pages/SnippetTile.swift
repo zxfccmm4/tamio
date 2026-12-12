@@ -57,6 +57,6 @@ public struct SnippetTile<Context: View>: View {
         #else
             .onTapGesture(perform: edit)
         #endif
-        .contextMenu { context() }
+            .contextMenu { context() }
     }
 }

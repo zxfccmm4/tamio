@@ -89,7 +89,7 @@ class TerminalManager: ObservableObject {
 
     func closeSession(withMachineID machineId: RDMachine.ID) {
         let index = sessionContexts.firstIndex { $0.machine.id == machineId }
-        if let index = index {
+        if let index {
             let context = sessionContexts.remove(at: index)
             context.processShutdown()
             context.shell.destroyPermanently()
@@ -98,7 +98,7 @@ class TerminalManager: ObservableObject {
 
     func closeSession(withContextID contextId: Context.ID) {
         let index = sessionContexts.firstIndex { $0.id == contextId }
-        if let index = index {
+        if let index {
             let context = sessionContexts.remove(at: index)
             context.processShutdown()
             context.shell.destroyPermanently()

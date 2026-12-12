@@ -67,7 +67,7 @@ public enum TamioAssistantConfig {
             diskDirectoryName: diskDirectoryName,
             defaultClientName: "Tamio AI",
             defaultContextTokenBudget: 200_000,
-            contextTokenBudgetPresets: [64_000, 128_000, 200_000, 400_000, 1_000_000],
+            contextTokenBudgetPresets: [64000, 128_000, 200_000, 400_000, 1_000_000],
             maxRemoteToolRounds: 64,
             askModeSystemPrompt: askModePrompt,
             agentModeSystemPrompt: agentModePrompt,
@@ -178,13 +178,13 @@ public enum TamioAssistantConfig {
         manager.crossSessionMemoryPriority = { candidate, active in
             switch (active.targetScope, candidate.targetScope) {
             case (.all, _), (_, .all):
-                return true
+                true
             case let (.group(lg), .group(rg)):
-                return lg == rg
+                lg == rg
             case let (.hosts(lh), .hosts(rh)):
-                return !lh.isDisjoint(with: rh)
+                !lh.isDisjoint(with: rh)
             default:
-                return false
+                false
             }
         }
 
@@ -211,7 +211,7 @@ public extension AssistantManager {
     }
 
     static let defaultContextTokenBudget = 200_000
-    static let contextTokenBudgetPresets = [64_000, 128_000, 200_000, 400_000, 1_000_000]
+    static let contextTokenBudgetPresets = [64000, 128_000, 200_000, 400_000, 1_000_000]
 
     // MARK: - Tool Groups Compatibility
 
@@ -310,7 +310,7 @@ public extension AssistantManager {
             return "Saved SSH servers: none configured yet."
         }
 
-        var lines: [String] = ["Target scope: \(scopeLabel)"]
+        var lines = ["Target scope: \(scopeLabel)"]
         let limit = compact ? 10 : 40
         for machine in scoped.prefix(limit) {
             let groupPart = machine.group.isEmpty ? "" : " group=\(machine.group)"

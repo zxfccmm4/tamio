@@ -56,15 +56,6 @@
         }
       },
       {
-        "package": "Runestone",
-        "repositoryURL": "https://github.com/simonbs/Runestone",
-        "state": {
-          "branch": null,
-          "revision": "592434a103a4d1ab83e14f87ac6eef569dd7a99d",
-          "version": "0.5.2"
-        }
-      },
-      {
         "package": "cmark-gfm",
         "repositoryURL": "https://github.com/swiftlang/swift-cmark",
         "state": {
@@ -89,24 +80,6 @@
           "branch": null,
           "revision": "cd11ac420d1f064cea4b76378c82a9733d830da0",
           "version": "1.8.0"
-        }
-      },
-      {
-        "package": "TreeSitter",
-        "repositoryURL": "https://github.com/tree-sitter/tree-sitter",
-        "state": {
-          "branch": null,
-          "revision": "98be227227af10cc7a269cb3ffb23686c0610b17",
-          "version": "0.20.9"
-        }
-      },
-      {
-        "package": "TreeSitterLanguages",
-        "repositoryURL": "https://github.com/simonbs/TreeSitterLanguages",
-        "state": {
-          "branch": null,
-          "revision": "15cf3a9ec3ab95e0d058b7df9f35619123c9e02d",
-          "version": "0.1.10"
         }
       }
     ]

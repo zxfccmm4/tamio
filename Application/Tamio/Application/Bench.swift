@@ -9,14 +9,14 @@
 //
 
 #if DEBUG
+    import AppKit
     import Combine
     import MachineStatusView
     import NSRemoteShell
+    import SwiftUI
     import TamioDesign
     import TamioModule
     import TamioTerminal
-import SwiftUI
-    import AppKit
 
     extension Notification.Name {
         /// userInfo: "select" (Int, an index into the sorted list) or "filter" (String).
@@ -217,7 +217,7 @@ import SwiftUI
                 var collapse: [Double] = [], expand: [Double] = []
                 var collapseHitch: [Double] = [], expandHitch: [Double] = []
                 for _ in 0 ..< 5 {
-                    collapse.append(await settle(for: 0.8) { toggleSidebar() })
+                    await collapse.append(settle(for: 0.8) { toggleSidebar() })
                     collapseHitch.append(longest)
                     NSLog("BENCH %@ collapse stretches %@", page, stretches)
                     let collapsed = sidebarWidth()
@@ -236,7 +236,7 @@ import SwiftUI
                     let watch = router.$sidebarOpen.dropFirst().sink { value in
                         bindingChanged += String(format: " +%.0fms:%@", (CACurrentMediaTime() - began) * 1000, value ? "open" : "hidden")
                     }
-                    expand.append(await settle(for: 0.8) { toggleSidebar() })
+                    await expand.append(settle(for: 0.8) { toggleSidebar() })
                     sampler.invalidate(); watch.cancel()
                     expandHitch.append(longest)
                     NSLog("BENCH %@ expand stretches %@", page, stretches)
@@ -331,7 +331,7 @@ import SwiftUI
                         }
                         var line = "\(visible.count) of \(toolbar.items.count): " + visible.joined(separator: " ")
                         if ProcessInfo.processInfo.environment["TAMIO_BENCH_TOOLBAR"] == "frames", let window = Mac.mainWindow {
-                            // Where each item sits in the window, and the room the toolbar has.
+                            /// Where each item sits in the window, and the room the toolbar has.
                             func frame(_ item: NSToolbarItem) -> String {
                                 guard let view = item.view, let superview = view.superview else { return "-" }
                                 let rect = superview.convert(view.frame, to: nil)
@@ -416,12 +416,12 @@ import SwiftUI
                 let name = "file-\(Int.random(in: 0 ..< 10_000_000, using: &generator)).log"
                 return FileTransferContext.RemoteFile(base: base, name: name, fstat: NSRemoteFile(filename: name))
             }
-            report("show \(count)", [await settle { context.currentFileList = list }])
+            await report("show \(count)", [settle { context.currentFileList = list }])
             try? await Task.sleep(nanoseconds: 500_000_000)
 
             var samples: [Double] = []
             for index in 0 ..< 6 {
-                samples.append(await settle {
+                await samples.append(settle {
                     context.currentDir = "/var/log/\(index)"
                     context.currentFileList = list.shuffled()
                 })
@@ -430,7 +430,7 @@ import SwiftUI
 
             samples = []
             for index in 0 ..< 20 {
-                samples.append(await settle {
+                await samples.append(settle {
                     NotificationCenter.default.post(name: .benchFiles, object: nil, userInfo: ["select": index % 12])
                 })
             }
@@ -438,20 +438,20 @@ import SwiftUI
 
             samples = []
             for index in 0 ..< 20 {
-                samples.append(await settle { context.currentSpeed = 1000 + index })
+                await samples.append(settle { context.currentSpeed = 1000 + index })
             }
             report("progress tick", samples)
 
             samples = []
-            for text in Array(repeating: ["1", "12", "123", "12", "1", ""], count: Int(ProcessInfo.processInfo.environment["TAMIO_BENCH_REPEAT"] ?? "1") ?? 1).flatMap({ $0 }) {
-                samples.append(await settle {
+            for text in Array(repeating: ["1", "12", "123", "12", "1", ""], count: Int(ProcessInfo.processInfo.environment["TAMIO_BENCH_REPEAT"] ?? "1") ?? 1).flatMap(\.self) {
+                await samples.append(settle {
                     NotificationCenter.default.post(name: .benchFiles, object: nil, userInfo: ["filter": text])
                 })
             }
             report("filter keystroke", samples)
 
             try? await Task.sleep(nanoseconds: 1_000_000_000)
-            report("idle 0.4 s", [await settle {}, await settle {}, await settle {}])
+            await report("idle 0.4 s", [settle {}, settle {}, settle {}])
             await scroll()
             NSLog("BENCH done")
         }
@@ -460,14 +460,14 @@ import SwiftUI
         static func settings() async {
             let router = AppRouter.shared
             router.settingsSelection = "general"
-            report("open settings", [await settle { router.route = .settings }])
+            await report("open settings", [settle { router.route = .settings }])
             report("open settings hitch", [longest])
             try? await Task.sleep(nanoseconds: 500_000_000)
             let ids = ["general", "connection", "text", "colors", "cursor", "window", "input", "keyboard", "advanced", "about"]
             var samples: [Double] = []
             var hitches: [Double] = []
             let rounds = Int(ProcessInfo.processInfo.environment["TAMIO_BENCH_REPEAT"] ?? "2") ?? 2
-            for id in Array(repeating: ids, count: rounds).flatMap({ $0 }) {
+            for id in Array(repeating: ids, count: rounds).flatMap(\.self) {
                 let sample = await settle { router.settingsSelection = id }
                 NSLog("BENCH category %@ %.2f ms  hitch %.2f ms", id, sample, longest)
                 samples.append(sample)
@@ -484,9 +484,9 @@ import SwiftUI
             var leaveHitch: [Double] = []
             var reopenHitch: [Double] = []
             for _ in 0 ..< (Int(ProcessInfo.processInfo.environment["TAMIO_BENCH_REOPEN"] ?? "3") ?? 3) {
-                leave.append(await settle { router.route = away })
+                await leave.append(settle { router.route = away })
                 leaveHitch.append(longest)
-                reopen.append(await settle { router.route = .settings })
+                await reopen.append(settle { router.route = .settings })
                 reopenHitch.append(longest)
             }
             if ProcessInfo.processInfo.environment["TAMIO_BENCH_NOPLACES"] == nil { await places() }
@@ -496,7 +496,7 @@ import SwiftUI
             report("reopen settings hitch", reopenHitch)
             router.settingsSelection = "advanced"
             try? await Task.sleep(nanoseconds: 800_000_000)
-            report("idle 0.4 s", [await settle {}, await settle {}, await settle {}])
+            await report("idle 0.4 s", [settle {}, settle {}, settle {}])
             await scroll()
             router.settingsSelection = "colors"
             try? await Task.sleep(nanoseconds: 800_000_000)
@@ -532,7 +532,7 @@ import SwiftUI
             let count = Int(ProcessInfo.processInfo.environment["TAMIO_BENCH_EDITS"] ?? "12") ?? 12
             for step in 0 ..< count {
                 let value = String(format: "%.2f", 0.4 + Double(step % 6) * 0.1)
-                samples.append(await settle { ConfigBenchmark.edit(key, value) })
+                await samples.append(settle { ConfigBenchmark.edit(key, value) })
                 hitches.append(longest)
             }
             report("edit a setting", samples)

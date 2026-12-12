@@ -441,8 +441,12 @@ struct MacAssistantView: View {
         }
 
         Button {
-            AssistantPasteboard.copy(assistant.exportMarkdown(for: conv.id))
-            flashToast(String(localized: "Copied as Markdown"))
+            let targetID = conv.id
+            Task { @MainActor in
+                let md = await assistant.exportMarkdownAsync(for: targetID)
+                AssistantPasteboard.copy(md)
+                flashToast(String(localized: "Copied as Markdown"))
+            }
         } label: {
             Label("Copy as Markdown", systemImage: "doc.on.doc")
         }
@@ -681,37 +685,46 @@ struct MacAssistantView: View {
 
     private func copyConversationAsImage(_ conv: AssistantConversation) {
         let msgs = assistant.session(for: conv.id).messages
-        guard let png = AssistantConversationCapture.renderPNGData(
-            title: conv.title,
-            subtitle: assistant.activeModelLabel(for: conv.id),
-            messages: msgs,
-            theme: TamioAssistantTheme.theme,
-            colorScheme: colorScheme
-        ) else { return }
-        AssistantPasteboard.copyImage(png)
-        flashToast(String(localized: "Copied as Image"))
+        let title = conv.title
+        let subtitle = assistant.activeModelLabel(for: conv.id)
+        let currentScheme = colorScheme
+        Task { @MainActor in
+            guard let png = await AssistantConversationCapture.renderPNGDataAsync(
+                title: title,
+                subtitle: subtitle,
+                messages: msgs,
+                theme: TamioAssistantTheme.theme,
+                colorScheme: currentScheme
+            ) else { return }
+            AssistantPasteboard.copyImage(png)
+            flashToast(String(localized: "Copied as Image"))
+        }
     }
 
     private func exportConversationMarkdown(_ conv: AssistantConversation) {
-        let md = assistant.exportMarkdown(for: conv.id)
-        let panel = NSSavePanel()
-        let safeTitle = conv.title
-            .replacingOccurrences(of: "/", with: "-")
-            .replacingOccurrences(of: ":", with: "-")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        panel.nameFieldStringValue = "\(safeTitle.isEmpty ? "Conversation" : safeTitle).md"
-        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
-        panel.canCreateDirectories = true
-        let finish: (NSApplication.ModalResponse) -> Void = { response in
-            guard response == .OK, let url = panel.url else { return }
-            Task.detached(priority: .utility) {
-                try? md.write(to: url, atomically: true, encoding: .utf8)
+        let convID = conv.id
+        let title = conv.title
+        Task { @MainActor in
+            let md = await assistant.exportMarkdownAsync(for: convID)
+            let panel = NSSavePanel()
+            let safeTitle = title
+                .replacingOccurrences(of: "/", with: "-")
+                .replacingOccurrences(of: ":", with: "-")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            panel.nameFieldStringValue = "\(safeTitle.isEmpty ? "Conversation" : safeTitle).md"
+            panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+            panel.canCreateDirectories = true
+            let finish: (NSApplication.ModalResponse) -> Void = { response in
+                guard response == .OK, let url = panel.url else { return }
+                Task.detached(priority: .utility) {
+                    try? md.write(to: url, atomically: true, encoding: .utf8)
+                }
             }
-        }
-        if let window = NSApp.keyWindow ?? Mac.mainWindow {
-            panel.beginSheetModal(for: window, completionHandler: finish)
-        } else {
-            panel.begin(completionHandler: finish)
+            if let window = NSApp.keyWindow ?? Mac.mainWindow {
+                panel.beginSheetModal(for: window, completionHandler: finish)
+            } else {
+                panel.begin(completionHandler: finish)
+            }
         }
     }
 
@@ -820,7 +833,7 @@ private struct MacAssistantLiveSSHStrip: View {
             if let op = activeOp {
                 HStack(alignment: .top, spacing: 9) {
                     ZStack {
-                        if !reduceMotion && scenePhase == .active {
+                        if !reduceMotion, scenePhase == .active {
                             Circle()
                                 .fill(Color.rxAccent.opacity(0.28))
                                 .frame(width: 14, height: 14)

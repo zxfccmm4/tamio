@@ -88,26 +88,38 @@ public class TamioStore: ObservableObject, @unchecked Sendable {
         // Property observers do not run during init; seed the worker
         // snapshot with what was just loaded.
         workerState.withLock {
-            $0.machines = machineGroup.machines
-            $0.identities = identityGroup.identities
+            $0.updateMachines(machineGroup.machines)
+            $0.updateIdentities(identityGroup.identities)
             $0.timeout = timeout
             $0.monitorInterval = monitorInterval
             $0.terminalFontSize = terminalFontSize
         }
 
-        // Storing is debounced; leaving the foreground writes what is
-        // still waiting.
+        // Storing is debounced; leaving the foreground flushes asynchronously
+        // without blocking UI animations, while termination flushes synchronously.
         #if canImport(UIKit)
             observers.append(NotificationCenter.default.addObserver(
                 forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
             ) { [weak self] _ in
-                self?.flushPendingWrites()
+                self?.flushPendingWrites(wait: false)
+            })
+            observers.append(NotificationCenter.default.addObserver(
+                forName: UIApplication.willTerminateNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                SSHConnectionPool.shared.evictAll()
+                self?.flushPendingWrites(wait: true)
             })
         #elseif canImport(AppKit)
             observers.append(NotificationCenter.default.addObserver(
                 forName: NSApplication.willResignActiveNotification, object: nil, queue: .main
             ) { [weak self] _ in
-                self?.flushPendingWrites()
+                self?.flushPendingWrites(wait: false)
+            })
+            observers.append(NotificationCenter.default.addObserver(
+                forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                SSHConnectionPool.shared.evictAll()
+                self?.flushPendingWrites(wait: true)
             })
         #endif
     }
@@ -173,7 +185,7 @@ public class TamioStore: ObservableObject, @unchecked Sendable {
     @Published public var identityGroup: RDIdentityGroup = .init() {
         didSet {
             guard identityGroup != oldValue else { return }
-            workerState.withLock { $0.identities = identityGroup.identities }
+            workerState.withLock { $0.updateIdentities(identityGroup.identities) }
             storeEncryptedDefault(
                 to: .identityGroupEncrypted,
                 with: identityGroup
@@ -203,7 +215,13 @@ public class TamioStore: ObservableObject, @unchecked Sendable {
     @Published public var machineGroup: RDMachineGroup = .init() {
         didSet {
             guard machineGroup != oldValue else { return }
-            workerState.withLock { $0.machines = machineGroup.machines }
+            workerState.withLock { $0.updateMachines(machineGroup.machines) }
+            if oldValue.count > machineGroup.count {
+                let remaining = Set(machineGroup.machines.map(\.id))
+                for removed in oldValue.machines where !remaining.contains(removed.id) {
+                    SSHConnectionPool.shared.evict(for: removed.id)
+                }
+            }
             storeEncryptedDefault(
                 to: .machineGroupEncrypted,
                 with: machineGroup
@@ -255,6 +273,7 @@ public class TamioStore: ObservableObject, @unchecked Sendable {
 
     @Published public var recentRecord: [RecentConnection] = [] {
         didSet {
+            guard recentRecord != oldValue else { return }
             storeEncryptedDefault(
                 to: .recentRecordEncrypted,
                 with: recentRecord
@@ -292,6 +311,7 @@ public class TamioStore: ObservableObject, @unchecked Sendable {
 
     @Published public var snippetGroup: RDSnippetGroup = .init() {
         didSet {
+            guard snippetGroup != oldValue else { return }
             storeEncryptedDefault(
                 to: .snippetGroupEncrypted,
                 with: snippetGroup
@@ -301,6 +321,7 @@ public class TamioStore: ObservableObject, @unchecked Sendable {
 
     @Published public var portForwardGroup: RDPortForwardGroup = .init() {
         didSet {
+            guard portForwardGroup != oldValue else { return }
             storeEncryptedDefault(
                 to: .portForwardEncrypted,
                 with: portForwardGroup

@@ -696,7 +696,7 @@ private struct AboutLinkItem: Identifiable {
     }
 
     let title: String
-    var subtitle: String? = nil
+    var subtitle: String?
     let icon: Icon
     let url: URL?
 
@@ -830,7 +830,7 @@ private struct AboutLinkRow: View {
     @ViewBuilder
     private var icon: some View {
         switch link.icon {
-        case .asset(let name):
+        case let .asset(name):
             normalizedAssetIcon(name)
         case .github:
             ZStack {
@@ -842,7 +842,7 @@ private struct AboutLinkRow: View {
                     .frame(width: 17, height: 17)
             }
             .frame(width: 30, height: 30)
-        case .symbol(let name, let tint):
+        case let .symbol(name, tint):
             AppleFeatureBadge(systemImage: name, tint: tint, size: 30)
         }
     }

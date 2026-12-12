@@ -25,6 +25,7 @@ public nonisolated enum AssistantImageProcessor {
     /// Longest edge of the lightweight thumbnail shown in attachment chips.
     public static let previewPixelSize: Int = 480
     public static let previewCompressionQuality: CGFloat = 0.7
+    private static let deviceRGBColorSpace = CGColorSpaceCreateDeviceRGB()
 
     public struct Result: Equatable, Sendable {
         public let data: Data
@@ -70,17 +71,16 @@ public nonisolated enum AssistantImageProcessor {
         let sourceHeight = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
         let cappedEdge = max(1, maxPixelSize)
 
-        let image: CGImage?
-        if sourceWidth > 0, sourceHeight > 0, max(sourceWidth, sourceHeight) <= cappedEdge {
+        let image: CGImage? = if sourceWidth > 0, sourceHeight > 0, max(sourceWidth, sourceHeight) <= cappedEdge {
             // Keep native dimensions for smaller images while still baking EXIF transform.
-            image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceThumbnailMaxPixelSize: max(sourceWidth, sourceHeight),
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceShouldCacheImmediately: true,
             ] as CFDictionary)
         } else {
-            image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceThumbnailMaxPixelSize: cappedEdge,
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
@@ -128,7 +128,7 @@ public nonisolated enum AssistantImageProcessor {
             let scale = CGFloat(cappedEdge) / CGFloat(longest)
             let targetW = max(1, Int((CGFloat(width) * scale).rounded()))
             let targetH = max(1, Int((CGFloat(height) * scale).rounded()))
-            let colorSpace = CGColorSpaceCreateDeviceRGB()
+            let colorSpace = Self.deviceRGBColorSpace
             let bitmapInfo: UInt32 = hasAlpha
                 ? CGImageAlphaInfo.premultipliedLast.rawValue
                 : CGImageAlphaInfo.noneSkipLast.rawValue
@@ -156,6 +156,110 @@ public nonisolated enum AssistantImageProcessor {
         }
 
         return encode(targetImage, hasAlpha: hasAlpha, jpegQuality: jpegQuality)
+    }
+
+    /// Normalizes encoded image bytes and generates its lightweight preview thumbnail
+    /// in a single ImageIO decode pass, avoiding a redundant second decode.
+    public static func processWithPreview(
+        data: Data,
+        maxPixelSize: Int = Self.maxPixelSize,
+        jpegQuality: CGFloat = Self.jpegCompressionQuality,
+        previewPixelSize: Int = Self.previewPixelSize,
+        previewQuality: CGFloat = Self.previewCompressionQuality
+    ) -> (result: Result, previewData: Data?)? {
+        guard !data.isEmpty,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0
+        else { return nil }
+
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let sourceWidth = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let sourceHeight = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        let cappedEdge = max(1, maxPixelSize)
+
+        let targetEdge = (sourceWidth > 0 && sourceHeight > 0 && max(sourceWidth, sourceHeight) <= cappedEdge)
+            ? max(sourceWidth, sourceHeight)
+            : cappedEdge
+
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceThumbnailMaxPixelSize: targetEdge,
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+        ] as CFDictionary)
+        else { return nil }
+
+        let pixelSize = CGSize(width: cgImage.width, height: cgImage.height)
+        let hasAlpha = hasTranslucentPixels(cgImage)
+        guard let encoded = encode(cgImage, hasAlpha: hasAlpha, jpegQuality: jpegQuality) else {
+            return nil
+        }
+
+        let finalResult: Result = if encoded.data.count >= data.count,
+                                     sourceWidth > 0, sourceHeight > 0,
+                                     max(sourceWidth, sourceHeight) <= cappedEdge,
+                                     metadataIsClean(properties),
+                                     let original = originalPayload(source: source, data: data, pixelSize: pixelSize)
+        {
+            original
+        } else {
+            encoded
+        }
+
+        let preview = Self.previewData(for: cgImage, maxPixelSize: previewPixelSize, quality: previewQuality)
+        return (finalResult, preview)
+    }
+
+    /// Generates a small upright JPEG thumbnail directly from an already-decoded `CGImage`.
+    public static func previewData(
+        for cgImage: CGImage,
+        maxPixelSize: Int = Self.previewPixelSize,
+        quality: CGFloat = Self.previewCompressionQuality
+    ) -> Data? {
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width > 0, height > 0 else { return nil }
+        let cappedEdge = max(1, maxPixelSize)
+        let longest = max(width, height)
+
+        let previewImage: CGImage
+        if longest > cappedEdge {
+            let scale = CGFloat(cappedEdge) / CGFloat(longest)
+            let targetW = max(1, Int((CGFloat(width) * scale).rounded()))
+            let targetH = max(1, Int((CGFloat(height) * scale).rounded()))
+            guard let ctx = CGContext(
+                data: nil,
+                width: targetW,
+                height: targetH,
+                bitsPerComponent: 8,
+                bytesPerRow: targetW * 4,
+                space: Self.deviceRGBColorSpace,
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ) else { return nil }
+            ctx.interpolationQuality = .medium
+            ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: targetW, height: targetH))
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
+            guard let scaled = ctx.makeImage() else { return nil }
+            previewImage = scaled
+        } else {
+            previewImage = cgImage
+        }
+
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            output,
+            UTType.jpeg.identifier as CFString,
+            1,
+            nil
+        ) else { return nil }
+        CGImageDestinationAddImage(
+            destination,
+            previewImage,
+            [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
+        )
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return output as Data
     }
 
     /// Generates a small upright JPEG thumbnail for attachment bars.
@@ -239,34 +343,38 @@ public nonisolated enum AssistantImageProcessor {
         let sampleW = max(1, Int((CGFloat(width) * scale).rounded()))
         let sampleH = max(1, Int((CGFloat(height) * scale).rounded()))
 
-        var pixels = [UInt8](repeating: 255, count: sampleW * sampleH * 4)
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let colorSpace = Self.deviceRGBColorSpace
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
-        guard let ctx = pixels.withUnsafeMutableBytes({ raw -> CGContext? in
-            guard let base = raw.baseAddress else { return nil }
-            return CGContext(
-                data: base,
-                width: sampleW,
-                height: sampleH,
-                bitsPerComponent: 8,
-                bytesPerRow: sampleW * 4,
-                space: colorSpace,
-                bitmapInfo: bitmapInfo
-            )
-        }) else {
+        guard let ctx = CGContext(
+            data: nil,
+            width: sampleW,
+            height: sampleH,
+            bitsPerComponent: 8,
+            bytesPerRow: sampleW * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
             return true
         }
-        ctx.clear(CGRect(x: 0, y: 0, width: sampleW, height: sampleH))
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: sampleW, height: sampleH))
 
-        var idx = 3
-        while idx < pixels.count {
-            if pixels[idx] < 255 {
-                return true
+        return withExtendedLifetime(ctx) {
+            guard let base = ctx.data else { return true }
+            let bytes = base.assumingMemoryBound(to: UInt8.self)
+            let bytesPerRow = ctx.bytesPerRow
+            let rowByteWidth = sampleW * 4
+            for row in 0 ..< sampleH {
+                let rowStart = row * bytesPerRow
+                var col = 3
+                while col < rowByteWidth {
+                    if bytes[rowStart + col] < 255 {
+                        return true
+                    }
+                    col += 4
+                }
             }
-            idx += 4
+            return false
         }
-        return false
     }
 
     private static func metadataIsClean(_ properties: [CFString: Any]?) -> Bool {

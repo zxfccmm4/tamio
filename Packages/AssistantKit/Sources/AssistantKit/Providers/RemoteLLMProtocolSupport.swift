@@ -45,6 +45,7 @@ public nonisolated struct InlineReasoningStreamSplitter: Sendable {
     public let startTag: String
     public let endTag: String
 
+    private let startFirstByte: UInt8?
     private var insideReasoning = false
     private var pending = ""
     private var bypassed = false
@@ -52,6 +53,7 @@ public nonisolated struct InlineReasoningStreamSplitter: Sendable {
     public init(startTag: String = "<think>", endTag: String = "</think>") {
         self.startTag = startTag
         self.endTag = endTag
+        startFirstByte = startTag.utf8.first
     }
 
     /// Disables inline tag splitting once the provider emits dedicated structured reasoning deltas.
@@ -70,50 +72,68 @@ public nonisolated struct InlineReasoningStreamSplitter: Sendable {
             return Output(reasoning: "", text: combined)
         }
 
+        // Fast zero-allocation path for normal prose chunks when not buffering a partial tag.
+        if pending.isEmpty, !insideReasoning,
+           let firstByte = startFirstByte,
+           !chunk.utf8.contains(firstByte)
+        {
+            return Output(reasoning: "", text: chunk)
+        }
+
         pending += chunk
         var out = Output()
 
         while !pending.isEmpty {
             if insideReasoning {
                 if let endRange = pending.range(of: endTag) {
-                    let thought = String(pending[..<endRange.lowerBound])
-                    if !thought.isEmpty {
-                        out.reasoning += thought
+                    if endRange.lowerBound > pending.startIndex {
+                        out.reasoning.append(contentsOf: pending[..<endRange.lowerBound])
                     }
-                    pending = String(pending[endRange.upperBound...])
+                    var rest = pending[endRange.upperBound...]
                     insideReasoning = false
                     // Strip leading newlines right after closing tag so prose starts cleanly.
-                    while pending.first == "\n" || pending.first == "\r" {
-                        pending.removeFirst()
+                    while let first = rest.first, first == "\n" || first == "\r" || first == "\r\n" {
+                        rest = rest.dropFirst()
                     }
+                    pending = String(rest)
                 } else {
                     let hold = Self.trailingPrefixLength(of: pending, matching: endTag)
-                    let emitCount = pending.count - hold
-                    if emitCount > 0 {
-                        let cut = pending.index(pending.startIndex, offsetBy: emitCount)
-                        out.reasoning += String(pending[..<cut])
-                        pending = String(pending[cut...])
+                    if hold == 0 {
+                        out.reasoning += pending
+                        pending = ""
+                    } else {
+                        let emitCount = pending.count - hold
+                        if emitCount > 0 {
+                            let cut = pending.index(pending.startIndex, offsetBy: emitCount)
+                            out.reasoning.append(contentsOf: pending[..<cut])
+                            pending = String(pending[cut...])
+                        }
                     }
                     break
                 }
             } else {
                 if let startRange = pending.range(of: startTag) {
-                    let before = String(pending[..<startRange.lowerBound])
-                    if !before.isEmpty {
-                        out.text += before
+                    if startRange.lowerBound > pending.startIndex {
+                        out.text.append(contentsOf: pending[..<startRange.lowerBound])
                     }
-                    pending = String(pending[startRange.upperBound...])
+                    var rest = pending[startRange.upperBound...]
                     insideReasoning = true
-                    while pending.first == "\n" || pending.first == "\r" {
-                        pending.removeFirst()
+                    while let first = rest.first, first == "\n" || first == "\r" || first == "\r\n" {
+                        rest = rest.dropFirst()
                     }
+                    pending = String(rest)
                 } else {
                     let hold = Self.trailingPrefixLength(of: pending, matching: startTag)
-                    let emitCount = pending.count - hold
-                    if emitCount > 0 {
-                        let cut = pending.index(pending.startIndex, offsetBy: emitCount)
-                        out.text += String(pending[..<cut])
-                        pending = String(pending[cut...])
+                    if hold == 0 {
+                        out.text += pending
+                        pending = ""
+                    } else {
+                        let emitCount = pending.count - hold
+                        if emitCount > 0 {
+                            let cut = pending.index(pending.startIndex, offsetBy: emitCount)
+                            out.text.append(contentsOf: pending[..<cut])
+                            pending = String(pending[cut...])
+                        }
                     }
                     break
                 }
@@ -282,9 +302,14 @@ public nonisolated struct StreamingToolCallAggregator: Sendable {
     }
 
     private static func isCompleteJSONObject(_ raw: String) -> Bool {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let data = trimmed.data(using: .utf8) else { return false }
-        return (try? JSONSerialization.jsonObject(with: data)) != nil
+        let utf8 = raw.utf8
+        guard let firstNonWS = utf8.firstIndex(where: { $0 != 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D }),
+              let lastNonWS = utf8.lastIndex(where: { $0 != 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D })
+        else { return false }
+        // O(1) structural guard so partial streamed JSON fragments never invoke JSONSerialization.
+        guard utf8[firstNonWS] == 0x7B, utf8[lastNonWS] == 0x7D else { return false }
+        let slice = raw[firstNonWS ... lastNonWS]
+        return (try? JSONSerialization.jsonObject(with: Data(slice.utf8))) != nil
     }
 
     private static func extractExtraFields(from rawCall: [String: Any]) -> [String: AssistantJSONValue] {
@@ -389,7 +414,7 @@ public nonisolated enum ToolCallArgumentSanitizer {
         if candidate.hasPrefix("```") {
             let lines = candidate.components(separatedBy: .newlines)
             if lines.count >= 2 {
-                let inner = lines.dropFirst().drop(while: { _ in false })
+                let inner = lines.dropFirst()
                 let trimmedLines = inner.last?.trimmingCharacters(in: .whitespaces) == "```"
                     ? Array(inner.dropLast())
                     : Array(inner)
@@ -422,30 +447,51 @@ public nonisolated enum ToolCallArgumentSanitizer {
     }
 
     private static func repairSimpleJSON(_ raw: String) -> String? {
-        var text = raw.replacingOccurrences(
-            of: #",\s*([}\]])"#,
-            with: "$1",
-            options: .regularExpression
-        )
+        let chars = Array(raw)
+        var text = ""
+        text.reserveCapacity(chars.count + 4)
         var openBraces = 0
         var openBrackets = 0
         var inString = false
         var escaped = false
 
-        for ch in text {
+        var i = 0
+        while i < chars.count {
+            let ch = chars[i]
             if escaped {
+                text.append(ch)
                 escaped = false
+                i += 1
                 continue
             }
-            if ch == "\\" && inString {
+            if ch == "\\", inString {
+                text.append(ch)
                 escaped = true
+                i += 1
                 continue
             }
             if ch == "\"" {
+                text.append(ch)
                 inString.toggle()
+                i += 1
                 continue
             }
-            guard !inString else { continue }
+            if inString {
+                text.append(ch)
+                i += 1
+                continue
+            }
+            // Strip trailing commas outside string literals without corrupting string values.
+            if ch == "," {
+                var lookahead = i + 1
+                while lookahead < chars.count, chars[lookahead].isWhitespace {
+                    lookahead += 1
+                }
+                if lookahead < chars.count, chars[lookahead] == "}" || chars[lookahead] == "]" {
+                    i += 1
+                    continue
+                }
+            }
             switch ch {
             case "{": openBraces += 1
             case "}": openBraces = max(0, openBraces - 1)
@@ -453,6 +499,8 @@ public nonisolated enum ToolCallArgumentSanitizer {
             case "]": openBrackets = max(0, openBrackets - 1)
             default: break
             }
+            text.append(ch)
+            i += 1
         }
 
         if inString { text.append("\"") }

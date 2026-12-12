@@ -126,7 +126,7 @@ AssistantKit/
 ├── Examples/
 │   └── AssistantDemo/                     # Cross-platform macOS & iOS/iPadOS Demo (Mock SSE + MCP + in-process AssistantLLMBackend)
 └── Tests/
-    └── AssistantKitTests/                 # 43 tests (42 macOS unit tests + iOS Simulator composer focus test)
+    └── AssistantKitTests/                 # 54 tests (53 macOS unit tests + iOS Simulator composer focus test)
 ```
 
 ---
@@ -137,7 +137,7 @@ AssistantKit/
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/zxfccmm4/AssistantKit.git", from: "0.3.0"),
+    .package(url: "https://github.com/zxfccmm4/AssistantKit.git", from: "0.3.3"),
 ]
 ```
 
@@ -442,7 +442,7 @@ category: general
 swift test
 ```
 
-All 42 macOS unit tests verify OpenAI Chat Completions / Responses / Anthropic protocol payloads & streaming aggregation, Prompt Caching stabilization & reply versions, MCP session/pagination/Keychain/multimodal handling, Apple FoundationModels tool bridging, audio/ImageIO/PDF processing & externalized sidecars, Markdown-aware citation resolution, config exchange redaction, custom `AssistantLLMBackend` & `AssistantLocalInferenceQueue`, provider catalog & capability codecs, haptic persistence, macOS IME composer behavior, tool schemas, approval gates, context compaction, `SKILL.md` lifecycle, image capture, and Metal shaders. An additional iOS Simulator test (`IOSComposerFocusTests`) verifies live UIKit `UITextView` first-responder activation and hit-testing inside `TabView` + `.assistantBottomAccessory`.
+All 53 macOS unit tests verify OpenAI Chat Completions / Responses / Anthropic protocol payloads & streaming aggregation, Prompt Caching stabilization & reply versions, MCP session/pagination/Keychain/multimodal handling, Apple FoundationModels tool bridging, audio/ImageIO/PDF processing & externalized sidecars, Markdown-aware citation resolution, config exchange redaction, custom `AssistantLLMBackend` & `AssistantLocalInferenceQueue`, provider catalog & capability codecs, haptic persistence, macOS IME composer behavior, tool schemas, approval gates, context compaction, `SKILL.md` lifecycle, image capture, Metal shaders, and safety/performance regressions. An additional iOS Simulator test (`IOSComposerFocusTests`) verifies live UIKit `UITextView` first-responder activation and hit-testing inside `TabView` + `.assistantBottomAccessory`.
 
 To verify iOS compilation and UI focus tests via `xcodebuild`:
 

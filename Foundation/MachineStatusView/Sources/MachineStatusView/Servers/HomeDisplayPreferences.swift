@@ -164,39 +164,38 @@ public final class HomeDisplayStore: ObservableObject {
             }
         }
 
-        let sorted: [RDMachine]
-        switch sortOrder {
+        let sorted: [RDMachine] = switch sortOrder {
         case .custom:
-            sorted = filtered.sorted(by: customTieBreak)
+            filtered.sorted(by: customTieBreak)
         case .name:
-            sorted = filtered.sorted { lhs, rhs in
+            filtered.sorted { lhs, rhs in
                 let cmp = lhs.name.localizedStandardCompare(rhs.name)
                 if cmp != .orderedSame { return cmp == .orderedAscending }
                 return customTieBreak(lhs, rhs)
             }
         case .status:
-            sorted = filtered.sorted { lhs, rhs in
+            filtered.sorted { lhs, rhs in
                 let lRank = statusRank(for: sessionLookup(lhs.id))
                 let rRank = statusRank(for: sessionLookup(rhs.id))
                 if lRank != rRank { return lRank < rRank }
                 return customTieBreak(lhs, rhs)
             }
         case .cpu:
-            sorted = filtered.sorted { lhs, rhs in
+            filtered.sorted { lhs, rhs in
                 let lVal = metricValue(for: sessionLookup(lhs.id)) { Double($0.processor.summary.sumUsed) }
                 let rVal = metricValue(for: sessionLookup(rhs.id)) { Double($0.processor.summary.sumUsed) }
                 if lVal != rVal { return lVal > rVal }
                 return customTieBreak(lhs, rhs)
             }
         case .memory:
-            sorted = filtered.sorted { lhs, rhs in
+            filtered.sorted { lhs, rhs in
                 let lVal = metricValue(for: sessionLookup(lhs.id)) { $0.memoryUsedPercent }
                 let rVal = metricValue(for: sessionLookup(rhs.id)) { $0.memoryUsedPercent }
                 if lVal != rVal { return lVal > rVal }
                 return customTieBreak(lhs, rhs)
             }
         case .load:
-            sorted = filtered.sorted { lhs, rhs in
+            filtered.sorted { lhs, rhs in
                 let lVal = metricValue(for: sessionLookup(lhs.id)) { Double($0.system.load1) }
                 let rVal = metricValue(for: sessionLookup(rhs.id)) { Double($0.system.load1) }
                 if lVal != rVal { return lVal > rVal }

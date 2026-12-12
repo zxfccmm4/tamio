@@ -33,11 +33,11 @@ struct GhostRelayConfiguration: Codable, Equatable, Sendable {
         var errorDescription: String? {
             switch self {
             case .notConfiguration:
-                return String(localized: "This file is not a valid iGhostVT relay configuration (.vtrpsc).")
+                String(localized: "This file is not a valid iGhostVT relay configuration (.vtrpsc).")
             case .unsupportedVersion:
-                return String(localized: "This relay configuration uses an unsupported version.")
+                String(localized: "This relay configuration uses an unsupported version.")
             case .invalid:
-                return String(localized: "This relay configuration file is damaged or missing required fields.")
+                String(localized: "This relay configuration file is damaged or missing required fields.")
             }
         }
     }
@@ -74,11 +74,11 @@ struct GhostRelayConfiguration: Codable, Equatable, Sendable {
         else { throw ParseError.invalid }
 
         let displayName = (object["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.name = (displayName?.isEmpty == false ? displayName! : relayID)
-        self.host = parsedHost
-        self.port = parsedPort
+        name = (displayName?.isEmpty == false ? displayName! : relayID)
+        host = parsedHost
+        port = parsedPort
         self.relayID = relayID
-        self.key = rawKey
+        key = rawKey
     }
 
     var endpointDescription: String {

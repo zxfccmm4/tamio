@@ -91,7 +91,7 @@ public nonisolated struct AssistantActivitySummary: Identifiable, Hashable, Send
             self.durationMs = durationMs
             self.output = output
             self.isError = isError
-            self.outputLineCount = Self.countTrimmedOutputLines(output)
+            outputLineCount = Self.countTrimmedOutputLines(output)
             self.isProminentOperation = isProminentOperation
         }
 
@@ -263,15 +263,16 @@ public nonisolated struct AssistantActivitySummary: Identifiable, Hashable, Send
     public var steps: [Step] {
         didSet { recomputeDerived() }
     }
+
     public var thinkingDuration: TimeInterval {
-        didSet { recomputeDerived() }
+        didSet { recomputeTitle() }
     }
+
     public var isRunning: Bool {
-        didSet { recomputeDerived() }
+        didSet { recomputeTitle() }
     }
-    public var showsSteps: Bool {
-        didSet { recomputeDerived() }
-    }
+
+    public var showsSteps: Bool
     public let operationToolNames: Set<String>
 
     public private(set) var toolCount: Int = 0
@@ -328,7 +329,7 @@ public nonisolated struct AssistantActivitySummary: Identifiable, Hashable, Send
         self.hasThoughts = hasThoughts
         self.operations = operations
         self.allInlineSteps = allInlineSteps
-        self.title = Self.computeTitle(
+        title = Self.computeTitle(
             isRunning: isRunning,
             runningToolCount: runningToolCount,
             toolCount: toolCount,
@@ -339,7 +340,7 @@ public nonisolated struct AssistantActivitySummary: Identifiable, Hashable, Send
 
     /// Fast-path clone used during live streaming: reuses already-parsed tool operations
     /// from the settled trailing summary instead of re-running JSONSerialization on every token.
-    internal func withLiveState(
+    func withLiveState(
         liveThought: Step?,
         extraThinkingDuration: TimeInterval,
         isRunning: Bool
@@ -388,11 +389,10 @@ public nonisolated struct AssistantActivitySummary: Identifiable, Hashable, Send
                 tools += 1
                 if exec.isRunning { runningTools += 1 }
                 if exec.status == .failed || exec.status == .denied { failedTools += 1 }
-                let label: String
-                if let reason = exec.reason?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
-                    label = Self.singleLine(reason)
+                let label: String = if let reason = exec.reason?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
+                    Self.singleLine(reason)
                 } else {
-                    label = Self.singleLine(stepTitle)
+                    Self.singleLine(stepTitle)
                 }
                 let operation = Operation.from(
                     id: stepID,
@@ -418,12 +418,16 @@ public nonisolated struct AssistantActivitySummary: Identifiable, Hashable, Send
         hasThoughts = thoughts
         operations = ops
         allInlineSteps = inline
+        recomputeTitle()
+    }
+
+    private mutating func recomputeTitle() {
         title = Self.computeTitle(
             isRunning: isRunning,
-            runningToolCount: runningTools,
-            toolCount: tools,
+            runningToolCount: runningToolCount,
+            toolCount: toolCount,
             thinkingDuration: thinkingDuration,
-            hasThoughts: thoughts
+            hasThoughts: hasThoughts
         )
     }
 
@@ -491,11 +495,11 @@ public nonisolated struct AssistantActivitySummary: Identifiable, Hashable, Send
         for step in steps.reversed() {
             switch step {
             case let .thought(_, text, _):
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if !text.allSatisfy(\.isWhitespace) {
                     return nil
                 }
             case let .tool(_, title, exec):
-                if let reason = exec.reason?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
+                if let reason = exec.reason, !reason.allSatisfy(\.isWhitespace) {
                     return Self.singleLine(reason)
                 }
                 if !exec.targets.isEmpty {
@@ -562,13 +566,13 @@ public nonisolated enum AssistantTranscriptBuilder {
         var thinkingDuration: TimeInterval = 0
     }
 
-    private static func formatDayKey(_ date: Date) -> String {
-        let comps = Calendar.current.dateComponents([.year, .month, .day], from: date)
+    private static func formatDayKey(_ date: Date, calendar: Calendar) -> String {
+        let comps = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
     }
 
-    private static func formatDateTitle(_ date: Date) -> String {
-        let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+    private static func formatDateTitle(_ date: Date, calendar: Calendar) -> String {
+        let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         return String(
             format: "%04d-%02d-%02d %02d:%02d",
             comps.year ?? 0,
@@ -585,19 +589,20 @@ public nonisolated enum AssistantTranscriptBuilder {
         showsInlineSteps: Bool,
         operationToolNames: Set<String> = []
     ) -> SettledSnapshot {
+        let calendar = Calendar.current
         var entries: [AssistantTranscriptEntry] = []
         entries.reserveCapacity(messages.count + 4)
         var latestDay: Date?
         var lastNoticeID: UUID?
 
         func addDateSeparatorIfNeeded(_ date: Date) {
-            if let latestDay, Calendar.current.isDate(date, inSameDayAs: latestDay) {
+            if let latestDay, calendar.isDate(date, inSameDayAs: latestDay) {
                 return
             }
             latestDay = date
             entries.append(.dateSeparator(
-                id: formatDayKey(date),
-                title: formatDateTitle(date)
+                id: formatDayKey(date, calendar: calendar),
+                title: formatDateTitle(date, calendar: calendar)
             ))
         }
 
@@ -714,24 +719,36 @@ public nonisolated enum AssistantTranscriptBuilder {
         streamingTimestamp: Date? = nil,
         streamAttachments: [AssistantAttachment] = []
     ) -> [AssistantTranscriptEntry] {
+        let calendar = Calendar.current
         var tail: [AssistantTranscriptEntry] = []
         var latestDay = settled.latestDay
         let now = streamingTimestamp ?? Date()
 
         func addDateSeparatorIfNeeded(_ date: Date) {
-            if let latestDay, Calendar.current.isDate(date, inSameDayAs: latestDay) {
+            if let latestDay, calendar.isDate(date, inSameDayAs: latestDay) {
                 return
             }
             latestDay = date
             tail.append(.dateSeparator(
-                id: formatDayKey(date),
-                title: formatDateTitle(date)
+                id: formatDayKey(date, calendar: calendar),
+                title: formatDateTitle(date, calendar: calendar)
             ))
         }
 
+        @inline(__always)
+        func fastTrimmed(_ text: String) -> String {
+            guard !text.isEmpty else { return "" }
+            if let first = text.first, !first.isWhitespace,
+               let last = text.last, !last.isWhitespace
+            {
+                return text
+            }
+            return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
         if isStreaming {
-            let trimmedReasoning = streamReasoning.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trimmedProse = streamText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedReasoning = fastTrimmed(streamReasoning)
+            let trimmedProse = fastTrimmed(streamText)
             let liveThoughtStep: AssistantActivitySummary.Step? = trimmedReasoning.isEmpty
                 ? nil
                 : .thought(id: "thought.live", text: trimmedReasoning, duration: streamThinkingDuration)
@@ -864,6 +881,10 @@ public nonisolated struct ToolCallDetail: Equatable, Hashable, Sendable {
 
     public let sections: [Section]
 
+    private static let monospacedArgKeys: Set<String> = [
+        "command", "script", "code", "query", "proxy_command", "public_key", "path",
+    ]
+
     public init(arguments: String, result: String, title: String) {
         var built: [Section]
         let trimmedArgs = arguments.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -872,14 +893,19 @@ public nonisolated struct ToolCallDetail: Equatable, Hashable, Sendable {
             : (try? JSONSerialization.jsonObject(with: Data(trimmedArgs.utf8), options: [.fragmentsAllowed])) as? [String: Any]
 
         if let decoded {
-            built = decoded
-                .filter { name, value in !(name == "reason" && (value as? String) == title) }
-                .map { name, value in
-                    let formatted = Self.text(of: value)
-                    let mono = ["command", "script", "code", "query", "proxy_command", "public_key", "path"].contains(name)
-                    return Section(name: name, value: formatted, isMonospaced: mono)
-                }
-                .sorted(by: Self.precedes)
+            var ranked: [(section: Section, rank: Int)] = []
+            ranked.reserveCapacity(decoded.count)
+            for (name, value) in decoded {
+                if name == "reason", (value as? String) == title { continue }
+                let formatted = Self.text(of: value)
+                let mono = Self.monospacedArgKeys.contains(name)
+                let section = Section(name: name, value: formatted, isMonospaced: mono)
+                ranked.append((section, Self.sortRank(for: section)))
+            }
+            ranked.sort { lhs, rhs in
+                lhs.rank == rhs.rank ? (lhs.section.name ?? "") < (rhs.section.name ?? "") : lhs.rank < rhs.rank
+            }
+            built = ranked.map(\.section)
         } else {
             built = [Section(name: nil, value: trimmedArgs, isMonospaced: true)]
         }
@@ -910,16 +936,12 @@ public nonisolated struct ToolCallDetail: Equatable, Hashable, Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
-    private static func precedes(_ lhs: Section, _ rhs: Section) -> Bool {
-        func rank(_ s: Section) -> Int {
-            if s.name == "reason" { return 0 }
-            if s.name == "task" { return 1 }
-            if s.name == "targets" || s.name == "target" || s.name == "host" || s.name == "hosts" { return 2 }
-            if s.name == "command" || s.name == "query" || s.name == "snippet" { return 3 }
-            return s.value.contains("\n") ? 5 : 4
-        }
-        let r = (rank(lhs), rank(rhs))
-        return r.0 == r.1 ? (lhs.name ?? "") < (rhs.name ?? "") : r.0 < r.1
+    private static func sortRank(for s: Section) -> Int {
+        if s.name == "reason" { return 0 }
+        if s.name == "task" { return 1 }
+        if s.name == "targets" || s.name == "target" || s.name == "host" || s.name == "hosts" { return 2 }
+        if s.name == "command" || s.name == "query" || s.name == "snippet" { return 3 }
+        return s.value.contains("\n") ? 5 : 4
     }
 }
 
@@ -944,7 +966,7 @@ public nonisolated struct AssistantTraceStep: Identifiable, Hashable, Sendable {
             title = String(localized: "Thoughts", bundle: .module)
             subtitle = Self.excerpt(text)
             kind = .thought(text)
-            hasDetail = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            hasDetail = !text.allSatisfy(\.isWhitespace)
 
         case let .tool(_, label, exec):
             let detail = ToolCallDetail(

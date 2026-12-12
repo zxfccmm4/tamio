@@ -33,10 +33,10 @@ final class MobileFilePaneModel: ObservableObject {
 
         var localizedTitle: String {
             switch self {
-            case .name: return String(localized: "Name")
-            case .modified: return String(localized: "Modified")
-            case .size: return String(localized: "Size")
-            case .kind: return String(localized: "Kind")
+            case .name: String(localized: "Name")
+            case .modified: String(localized: "Modified")
+            case .size: String(localized: "Size")
+            case .kind: String(localized: "Kind")
             }
         }
     }
@@ -66,12 +66,11 @@ final class MobileFilePaneModel: ObservableObject {
         let shown = needle.isEmpty ? visible : visible.filter { $0.name.lowercased().contains(needle) }
         return shown.sorted { lhs, rhs in
             if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
-            let ordered: Bool
-            switch sort {
-            case .name: ordered = lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-            case .modified: ordered = (lhs.modified ?? .distantPast) < (rhs.modified ?? .distantPast)
-            case .size: ordered = (lhs.size ?? 0) < (rhs.size ?? 0)
-            case .kind: ordered = lhs.kind.localizedStandardCompare(rhs.kind) == .orderedAscending
+            let ordered: Bool = switch sort {
+            case .name: lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            case .modified: (lhs.modified ?? .distantPast) < (rhs.modified ?? .distantPast)
+            case .size: (lhs.size ?? 0) < (rhs.size ?? 0)
+            case .kind: lhs.kind.localizedStandardCompare(rhs.kind) == .orderedAscending
             }
             return ascending ? ordered : !ordered
         }
@@ -331,13 +330,12 @@ struct FileTransferView: View {
             }
             return
         }
-        let direction: TransferJob.Direction
-        if pending.from == nil {
-            direction = .upload
+        let direction: TransferJob.Direction = if pending.from == nil {
+            .upload
         } else if pending.to == nil {
-            direction = .download
+            .download
         } else {
-            direction = .relay
+            .relay
         }
         let fromRemote = [localPane.browser, remotePane.browser].compactMap { $0 as? RemoteBrowser }.first { $0.server.id == pending.from?.id }
         let toRemote = [localPane.browser, remotePane.browser].compactMap { $0 as? RemoteBrowser }.first { $0.server.id == pending.to?.id }

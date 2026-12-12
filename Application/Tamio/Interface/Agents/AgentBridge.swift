@@ -17,6 +17,7 @@ import TamioModule
 final class AgentBridge: ObservableObject, AgentEnvironment {
     static let shared = AgentBridge()
     static let enabledKey = "sb.moe.tamio.mcp.enabled"
+    private static let iso8601Formatter = ISO8601DateFormatter()
 
     @Published var isEnabled: Bool {
         didSet {
@@ -93,7 +94,7 @@ final class AgentBridge: ObservableObject, AgentEnvironment {
                     String(localized: "Allow"),
                     String(localized: "Allow for 1 Hour"),
                     String(localized: "Always Allow"),
-                    String(localized: "Deny")
+                    String(localized: "Deny"),
                 ]
             ) { index, _ in
                 switch index {
@@ -140,7 +141,7 @@ final class AgentBridge: ObservableObject, AgentEnvironment {
             "networkDownBytesPerSecond": number(Double(physical.map(\.rxBytesPerSec).reduce(0, +))),
             "trafficSinceBootUpBytes": number(Double(physical.map(\.txBytesTotal).reduce(0, +))),
             "trafficSinceBootDownBytes": number(Double(physical.map(\.rxBytesTotal).reduce(0, +))),
-            "updated": .string(session.lastUpdate.map { ISO8601DateFormatter().string(from: $0) } ?? ""),
+            "updated": .string(session.lastUpdate.map { Self.iso8601Formatter.string(from: $0) } ?? ""),
         ]
     }
 

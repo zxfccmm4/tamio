@@ -7,9 +7,9 @@
 //
 
 import MachineStatusView
+import SwiftUI
 import TamioDesign
 import TamioModule
-import SwiftUI
 
 struct MonitorPage: View {
     let session: MonitorSession
@@ -39,8 +39,7 @@ private struct MonitorPageContent: View {
     @Binding var mode: MonitorPage.Mode
 
     var body: some View {
-        PageScaffold {
-        } trailing: {
+        PageScaffold {} trailing: {
             RXSegmented(selection: $mode, options: [
                 .init(.overview, "Overview"),
                 .init(.charts, "Charts"),

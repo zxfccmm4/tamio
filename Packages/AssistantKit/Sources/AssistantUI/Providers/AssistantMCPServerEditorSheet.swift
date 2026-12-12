@@ -14,9 +14,9 @@ public extension AssistantMCPTransport {
     var localizedDisplayName: String {
         switch self {
         case .streamableHTTP:
-            return String(localized: "Streamable HTTP", bundle: .module)
+            String(localized: "Streamable HTTP", bundle: .module)
         case .sse:
-            return String(localized: "Legacy SSE", bundle: .module)
+            String(localized: "Legacy SSE", bundle: .module)
         }
     }
 
@@ -48,20 +48,16 @@ public struct AssistantMCPServerEditorSheet: View {
     ) {
         self.mcpService = mcpService
         self.existing = existing
-        self._name = State(initialValue: existing?.name ?? "")
-        self._endpointURL = State(initialValue: existing?.endpointURL ?? "")
-        self._transport = State(initialValue: existing?.transport ?? .streamableHTTP)
-        self._isEnabled = State(initialValue: existing?.isEnabled ?? true)
-        self._requireApproval = State(initialValue: existing?.requireApproval ?? true)
-        self._headerRows = State(initialValue: AIProviderHeaderRow.from(existing?.headers ?? [:]))
+        _name = State(initialValue: existing?.name ?? "")
+        _endpointURL = State(initialValue: existing?.endpointURL ?? "")
+        _transport = State(initialValue: existing?.transport ?? .streamableHTTP)
+        _isEnabled = State(initialValue: existing?.isEnabled ?? true)
+        _requireApproval = State(initialValue: existing?.requireApproval ?? true)
+        _headerRows = State(initialValue: AIProviderHeaderRow.from(existing?.headers ?? [:]))
     }
 
-    private var trimmedEndpoint: String {
-        endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var isEndpointValid: Bool {
-        guard let url = URL(string: trimmedEndpoint),
+    private static func isEndpointValid(_ trimmed: String) -> Bool {
+        guard let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               url.host != nil
@@ -69,11 +65,10 @@ public struct AssistantMCPServerEditorSheet: View {
         return true
     }
 
-    private var canSave: Bool {
-        isEndpointValid
-    }
-
     public var body: some View {
+        let trimmedEndpoint = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let endpointValid = Self.isEndpointValid(trimmedEndpoint)
+
         NavigationStack {
             Form {
                 Section {
@@ -88,9 +83,9 @@ public struct AssistantMCPServerEditorSheet: View {
                     )
                     .font(.body.monospaced())
                     #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
                     #endif
 
                     Picker(
@@ -105,7 +100,7 @@ public struct AssistantMCPServerEditorSheet: View {
                 } header: {
                     Text(String(localized: "Connection", bundle: .module))
                 } footer: {
-                    if !trimmedEndpoint.isEmpty && !isEndpointValid {
+                    if !trimmedEndpoint.isEmpty, !endpointValid {
                         Text(String(localized: "Enter a valid http:// or https:// endpoint URL.", bundle: .module))
                             .foregroundStyle(.red)
                     } else {
@@ -162,20 +157,20 @@ public struct AssistantMCPServerEditorSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "Save", bundle: .module)) {
-                        saveServer()
+                        saveServer(trimmedEndpoint: trimmedEndpoint)
                     }
                     .fontWeight(.semibold)
-                    .disabled(!canSave)
+                    .disabled(!endpointValid)
                 }
             }
         }
         .tint(theme.accentColor)
         #if os(macOS)
-        .frame(minWidth: 460, idealWidth: 500, minHeight: 420, idealHeight: 480)
+            .frame(minWidth: 460, idealWidth: 500, minHeight: 420, idealHeight: 480)
         #endif
     }
 
-    private func saveServer() {
+    private func saveServer(trimmedEndpoint: String) {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let fallbackName = URL(string: trimmedEndpoint)?.host ?? "MCP"
         let config = AssistantMCPServerConfig(

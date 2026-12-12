@@ -9,10 +9,10 @@
   Cache-Control: public, max-age=604800
 
 /*.css
-  Cache-Control: no-cache
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 /*.js
-  Cache-Control: no-cache
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
 /
   Cache-Control: no-cache

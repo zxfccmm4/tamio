@@ -13,11 +13,16 @@ import UIKit
 
 final class TerminalSurfaceBridge: TerminalSessionSurface {
     let termInterface = TamioTerminalView()
-    var onOutput: ((String) -> Void)?
+    private let callbackLock = NSLock()
+    private var _onOutput: ((String) -> Void)?
+    var onOutput: ((String) -> Void)? {
+        get { callbackLock.withLock { _onOutput } }
+        set { callbackLock.withLock { _onOutput = newValue } }
+    }
 
     func write(_ string: String) {
         termInterface.write(string)
-        onOutput?(string)
+        callbackLock.withLock { _onOutput }?(string)
     }
 
     func setupBellChain(_ callback: @escaping () -> Void) {
@@ -86,12 +91,23 @@ final class TerminalContext: TamioModule.TerminalContext {
 
     private func configureSurface() {
         termInterface.setTerminalFontSize(with: TamioStore.shared.terminalFontSize)
+        armFirstByteWatch()
         nonisolated(unsafe) weak var weakSelf = self
-        surfaceBridge.onOutput = { chunk in
+        nonisolated(unsafe) let term = termInterface
+        Task { @MainActor in
+            term.setInputAccessoryItems(KeyboardBarStore.shared.items)
+            weakSelf?.startStartupWatchdog()
+        }
+    }
+
+    private func armFirstByteWatch() {
+        nonisolated(unsafe) weak var weakSelf = self
+        surfaceBridge.onOutput = { [weak surfaceBridge] chunk in
             // Ignore our own bracketed bootstrap status lines (`[i] ...`) when
             // deciding whether the remote shell has produced its first byte.
             let trimmed = chunk.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, !trimmed.hasPrefix("[i]"), !trimmed.hasPrefix("[E]") else { return }
+            surfaceBridge?.onOutput = nil
             Task { @MainActor in
                 guard let self = weakSelf, !self.receivedShellByte else { return }
                 self.receivedShellByte = true
@@ -101,17 +117,13 @@ final class TerminalContext: TamioModule.TerminalContext {
                 }
             }
         }
-        nonisolated(unsafe) let term = termInterface
-        Task { @MainActor in
-            term.setInputAccessoryItems(KeyboardBarStore.shared.items)
-            weakSelf?.startStartupWatchdog()
-        }
     }
 
     @MainActor
     private func startStartupWatchdog() {
         outputWatchdog?.cancel()
         receivedShellByte = false
+        armFirstByteWatch()
         bannerState = .connecting
         nonisolated(unsafe) weak var weakSelf = self
         outputWatchdog = Task { @MainActor in
@@ -146,9 +158,7 @@ final class TerminalContext: TamioModule.TerminalContext {
         if closed {
             outputWatchdog?.cancel()
             if bannerState != .disconnected { bannerState = .disconnected }
-        } else if receivedShellByte {
-            if bannerState != .ready { bannerState = .ready }
-        }
+        } else if receivedShellByte, bannerState != .ready { bannerState = .ready }
     }
 
     @MainActor

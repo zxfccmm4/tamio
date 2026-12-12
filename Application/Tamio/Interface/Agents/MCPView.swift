@@ -59,8 +59,7 @@ struct MCPView: View {
                     .init(Section.activity, Text("Activity")),
                 ], selection: section) { section = $0 }
             }
-        } trailing: {
-        } header: {
+        } trailing: {} header: {
             PageTitle("MCP")
         } content: {
             VStack(alignment: .leading, spacing: RX.Space.s5) {
@@ -178,9 +177,9 @@ struct MCPView: View {
     private var installSection: some View {
         let detectedUninstalled = MCPClientKind.allCases.filter {
             switch clientStatuses[$0] ?? .notInstalled(clientDetected: false) {
-            case .notInstalled(let detected): return detected
-            case .needsUpdate: return true
-            case .installed: return false
+            case let .notInstalled(detected): detected
+            case .needsUpdate: true
+            case .installed: false
             }
         }
 

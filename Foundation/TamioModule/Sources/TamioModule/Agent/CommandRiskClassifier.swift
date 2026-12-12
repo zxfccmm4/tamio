@@ -84,16 +84,16 @@ public enum CommandRiskClassifier {
         }
 
         // Whole-command high-risk patterns (pipes to shell, SQL drops, critical config edits).
-        if matches(trimmed, pattern: #"\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh|dash|ksh|python[23]?)\b"#) {
+        if matches(trimmed, regex: Self.pipeToShellRegex) {
             raise(.destructive, String(localized: "Pipes remote script directly into an interpreter"))
         }
-        if matches(trimmed, pattern: #"(?i)\b(?:drop\s+(?:database|table|schema)|truncate\s+table)\b"#) {
+        if matches(trimmed, regex: Self.sqlDropRegex) {
             raise(.destructive, String(localized: "Drops or truncates database data"))
         }
-        if matches(trimmed, pattern: #"(?:>>?|tee\s+(?:-a\s+)?)\s*(?:/(?:etc|boot)/|/dev/(?!(?:null|stdout|stderr)(?:[\s;&|)\n"']|$)))"#) {
+        if matches(trimmed, regex: Self.systemWriteRegex) {
             raise(.destructive, String(localized: "Writes directly to system configuration or device"))
         }
-        if matches(trimmed, pattern: #"\b(?:sed\s+-i|perl\s+-pi|chmod|chown|mv|cp|rm|truncate|cat\s*>)\b[^\n]*(?:/etc/ssh/sshd_config|/etc/sudoers|/etc/fstab|/etc/shadow|/etc/passwd)"#) {
+        if matches(trimmed, regex: Self.criticalFileEditRegex) {
             raise(.destructive, String(localized: "Modifies critical system authentication or boot files"))
         }
 
@@ -203,7 +203,7 @@ public enum CommandRiskClassifier {
             return CommandRiskAssessment(level: .destructive, reasons: reasons)
         }
 
-        if (cmd == "zfs" || cmd == "zpool") && args.first == "destroy" {
+        if cmd == "zfs" || cmd == "zpool", args.first == "destroy" {
             reasons.append(String(localized: "Destroys ZFS pool or dataset"))
             return CommandRiskAssessment(level: .destructive, reasons: reasons)
         }
@@ -244,7 +244,7 @@ public enum CommandRiskClassifier {
 
         if cmd == "chmod" || cmd == "chown" {
             let recursive = args.contains { isShortFlag($0, containing: "R") || $0 == "--recursive" }
-            if recursive && args.contains(where: { isSensitivePath($0) }) {
+            if recursive, args.contains(where: { isSensitivePath($0) }) {
                 reasons.append(String(localized: "Recursively changes permissions/ownership on system directory"))
                 return CommandRiskAssessment(level: .destructive, reasons: reasons)
             }
@@ -257,7 +257,7 @@ public enum CommandRiskClassifier {
                 reasons.append(String(localized: "System power state change (\(sub))"))
                 return CommandRiskAssessment(level: .destructive, reasons: reasons)
             }
-            if ["stop", "disable", "mask"].contains(sub) && joinedArgs.range(of: #"\b(ssh|sshd|systemd-networkd|NetworkManager|networking|tailscaled)\b"#, options: .regularExpression) != nil {
+            if ["stop", "disable", "mask"].contains(sub), matches(joinedArgs, regex: Self.criticalServiceRegex) {
                 reasons.append(String(localized: "Stops or disables critical connectivity service"))
                 return CommandRiskAssessment(level: .destructive, reasons: reasons)
             }
@@ -269,7 +269,7 @@ public enum CommandRiskClassifier {
 
         if cmd == "docker" || cmd == "podman" {
             let sub = args.first(where: { !$0.hasPrefix("-") })?.lowercased() ?? ""
-            if sub == "system" && args.contains("prune") && args.contains(where: { isShortFlag($0, containing: "a") || $0 == "--all" || $0 == "--volumes" }) {
+            if sub == "system", args.contains("prune"), args.contains(where: { isShortFlag($0, containing: "a") || $0 == "--all" || $0 == "--volumes" }) {
                 reasons.append(String(localized: "Prunes all unused container images or volumes"))
                 return CommandRiskAssessment(level: .destructive, reasons: reasons)
             }
@@ -281,14 +281,14 @@ public enum CommandRiskClassifier {
                 return CommandRiskAssessment(level: .modify, reasons: reasons)
             }
             if ["ps", "images", "logs", "inspect", "stats", "info", "version", "top", "port", "events", "network", "volume"].contains(sub) {
-                if (sub == "network" || sub == "volume") && !args.contains(where: { ["ls", "list", "inspect"].contains($0) }) {
+                if sub == "network" || sub == "volume", !args.contains(where: { ["ls", "list", "inspect"].contains($0) }) {
                     return CommandRiskAssessment(level: .modify, reasons: reasons)
                 }
                 return CommandRiskAssessment(level: hasRedirection ? .modify : .readOnly, reasons: reasons)
             }
             if sub == "compose" {
                 let composeSub = args.dropFirst().first(where: { !$0.hasPrefix("-") })?.lowercased() ?? ""
-                if composeSub == "down" && args.contains(where: { $0 == "-v" || $0 == "--volumes" }) {
+                if composeSub == "down", args.contains(where: { $0 == "-v" || $0 == "--volumes" }) {
                     reasons.append(String(localized: "Tears down Docker Compose stack and removes volumes"))
                     return CommandRiskAssessment(level: .destructive, reasons: reasons)
                 }
@@ -325,14 +325,14 @@ public enum CommandRiskClassifier {
                 reasons.append(String(localized: "Destructive git operation (\(sub))"))
                 return CommandRiskAssessment(level: .destructive, reasons: reasons)
             }
-            if ["status", "log", "diff", "branch", "show", "rev-parse", "tag", "remote", "describe"].contains(sub) && !args.contains(where: { $0 == "-d" || $0 == "-D" || $0 == "--delete" }) {
+            if ["status", "log", "diff", "branch", "show", "rev-parse", "tag", "remote", "describe"].contains(sub), !args.contains(where: { $0 == "-d" || $0 == "-D" || $0 == "--delete" }) {
                 return CommandRiskAssessment(level: hasRedirection ? .modify : .readOnly, reasons: reasons)
             }
             return CommandRiskAssessment(level: .modify, reasons: reasons)
         }
 
         // 2. Known read-only inspection commands (when not redirecting to files).
-        if !hasRedirection && isReadOnlyCommand(cmd, args: args) {
+        if !hasRedirection, isReadOnlyCommand(cmd, args: args) {
             return CommandRiskAssessment(level: .readOnly, reasons: reasons)
         }
 
@@ -442,7 +442,7 @@ public enum CommandRiskClassifier {
 
         // Also inspect inner subshell substitutions $(...) and `...` as additional segments.
         var expanded = segments
-        if let regex = try? NSRegularExpression(pattern: #"\$\(([^()]+)\)|`([^`]+)`"#) {
+        if command.contains("$(") || command.contains("`"), let regex = Self.subshellRegex {
             let ns = command as NSString
             for match in regex.matches(in: command, range: NSRange(location: 0, length: ns.length)) {
                 for g in 1 ... 2 where g < match.numberOfRanges {
@@ -495,10 +495,15 @@ public enum CommandRiskClassifier {
     }
 
     private static func containsOutputRedirection(_ segment: String) -> Bool {
+        guard segment.contains(">") else { return false }
         // Ignore stderr-to-stdout merges (2>&1) and standard /dev/{null,stdout,stderr} sinks.
-        let cleaned = segment
-            .replacingOccurrences(of: #"\b2>&1\b"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"(?:(?:&|\d)?>|>>)\s*/dev/(?:null|stdout|stderr)(?=[\s;&|)\n"']|$)"#, with: "", options: .regularExpression)
+        var cleaned = segment
+        if let regex = Self.stderrMergeRegex {
+            cleaned = regex.stringByReplacingMatches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned), withTemplate: "")
+        }
+        if let regex = Self.devSinkRedirectRegex {
+            cleaned = regex.stringByReplacingMatches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned), withTemplate: "")
+        }
         var inSingle = false
         var inDouble = false
         for c in cleaned {
@@ -530,7 +535,34 @@ public enum CommandRiskClassifier {
         return prefixes.contains { normalized == $0 || normalized.hasPrefix($0 + "/") }
     }
 
-    private static func matches(_ text: String, pattern: String) -> Bool {
-        text.range(of: pattern, options: .regularExpression) != nil
+    private static let pipeToShellRegex = try? NSRegularExpression(
+        pattern: #"\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh|dash|ksh|python[23]?)\b"#
+    )
+    private static let sqlDropRegex = try? NSRegularExpression(
+        pattern: #"(?i)\b(?:drop\s+(?:database|table|schema)|truncate\s+table)\b"#
+    )
+    private static let systemWriteRegex = try? NSRegularExpression(
+        pattern: #"(?:>>?|tee\s+(?:-a\s+)?)\s*(?:/(?:etc|boot)/|/dev/(?!(?:null|stdout|stderr)(?:[\s;&|)\n"']|$)))"#
+    )
+    private static let criticalFileEditRegex = try? NSRegularExpression(
+        pattern: #"\b(?:sed\s+-i|perl\s+-pi|chmod|chown|mv|cp|rm|truncate|cat\s*>)\b[^\n]*(?:/etc/ssh/sshd_config|/etc/sudoers|/etc/fstab|/etc/shadow|/etc/passwd)"#
+    )
+    private static let criticalServiceRegex = try? NSRegularExpression(
+        pattern: #"\b(ssh|sshd|systemd-networkd|NetworkManager|networking|tailscaled)\b"#
+    )
+    private static let subshellRegex = try? NSRegularExpression(
+        pattern: #"\$\(([^()]+)\)|`([^`]+)`"#
+    )
+    private static let stderrMergeRegex = try? NSRegularExpression(
+        pattern: #"\b2>&1\b"#
+    )
+    private static let devSinkRedirectRegex = try? NSRegularExpression(
+        pattern: #"(?:(?:&|\d)?>|>>)\s*/dev/(?:null|stdout|stderr)(?=[\s;&|)\n"']|$)"#
+    )
+
+    private static func matches(_ text: String, regex: NSRegularExpression?) -> Bool {
+        guard let regex else { return false }
+        let range = NSRange(text.startIndex..., in: text)
+        return regex.firstMatch(in: text, range: range) != nil
     }
 }

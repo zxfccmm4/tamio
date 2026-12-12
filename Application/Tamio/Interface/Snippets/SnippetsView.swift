@@ -48,8 +48,7 @@ struct SnippetsView: View {
                         .help(String(localized: "Filter by group"))
                 }
             }
-        } trailing: {
-        } header: {
+        } trailing: {} header: {
             PageTitle("Snippets")
         } content: {
             if store.snippetGroup.snippets.isEmpty {
@@ -80,7 +79,7 @@ struct SnippetsView: View {
                             Button("Delete…", role: .destructive) { SnippetActions.delete(snippet.id) }
                         }
                         .rxRise(index)
-                            .transition(.scale(scale: 0.96).combined(with: .opacity))
+                        .transition(.scale(scale: 0.96).combined(with: .opacity))
                     }
                 }
                 .animation(.rxMove, value: filtered.map(\.id))

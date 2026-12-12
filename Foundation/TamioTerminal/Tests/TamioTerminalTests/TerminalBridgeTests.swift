@@ -1,12 +1,12 @@
 import Foundation
-import XCTest
 @testable import TamioTerminal
+import XCTest
 
 final class TerminalBridgeTests: XCTestCase {
     func testInputPreservesUnicodeAtEveryByteBoundary() {
         let text = "ls\r\u{1B}[A中文 👻 café\u{03}\u{00}"
         let bytes = Array(text.utf8)
-        for split in 0...bytes.count {
+        for split in 0 ... bytes.count {
             var decoder = TerminalInputDecoder()
             let result = decoder.append(Data(bytes.prefix(split)))
                 + decoder.append(Data(bytes.dropFirst(split)))

@@ -30,21 +30,26 @@ public struct AssistantTraceSheetView: View {
         self.session = session
         self.summaryID = summaryID
         self.showsInlineSteps = showsInlineSteps
-        self.staticSummary = nil
+        staticSummary = nil
         self.subtitle = subtitle
     }
 
     public init(summary: AssistantActivitySummary, subtitle: String? = nil) {
-        self.session = nil
-        self.summaryID = nil
-        self.showsInlineSteps = summary.showsSteps
-        self.staticSummary = summary
+        session = nil
+        summaryID = nil
+        showsInlineSteps = summary.showsSteps
+        staticSummary = summary
         self.subtitle = subtitle
     }
 
-    private var summary: AssistantActivitySummary? {
+    private func resolveSummary() -> AssistantActivitySummary? {
         if let session, let summaryID {
-            for entry in session.transcriptEntries(showsInlineSteps: showsInlineSteps) {
+            for entry in session.settledSnapshot(showsInlineSteps: showsInlineSteps).entries {
+                if case let .activity(candidate) = entry, candidate.id == summaryID {
+                    return candidate
+                }
+            }
+            for entry in session.liveTailEntries(showsInlineSteps: showsInlineSteps) {
                 if case let .activity(candidate) = entry, candidate.id == summaryID {
                     return candidate
                 }
@@ -53,11 +58,10 @@ public struct AssistantTraceSheetView: View {
         return staticSummary
     }
 
-    private var traceSteps: [AssistantTraceStep] {
-        (summary?.steps ?? []).map(AssistantTraceStep.init)
-    }
-
     public var body: some View {
+        let currentSummary = resolveSummary()
+        let traceSteps = (currentSummary?.steps ?? []).map(AssistantTraceStep.init)
+
         NavigationStack {
             Group {
                 if traceSteps.isEmpty {
@@ -79,12 +83,12 @@ public struct AssistantTraceSheetView: View {
                                 }
                             }
                         } header: {
-                            if let summary {
+                            if let currentSummary {
                                 HStack(spacing: 6) {
-                                    if summary.isRunning {
+                                    if currentSummary.isRunning {
                                         ProgressView().controlSize(.mini)
                                     }
-                                    Text(summary.title)
+                                    Text(currentSummary.title)
                                 }
                             }
                         } footer: {
@@ -102,18 +106,18 @@ public struct AssistantTraceSheetView: View {
             }
             .navigationTitle(String(localized: "Activity", bundle: .module))
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+                .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Done", bundle: .module)) {
-                        dismiss()
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(String(localized: "Done", bundle: .module)) {
+                            dismiss()
+                        }
                     }
                 }
-            }
-            .navigationDestination(for: AssistantTraceStep.self) { step in
-                AssistantTraceStepDetailView(step: step)
-            }
+                .navigationDestination(for: AssistantTraceStep.self) { step in
+                    AssistantTraceStepDetailView(step: step)
+                }
         }
         #if os(macOS)
         .frame(minWidth: 520, idealWidth: 580, minHeight: 420, idealHeight: 520)
@@ -153,7 +157,7 @@ private struct AssistantTraceStepRow: View {
 
                 if case let .tool(exec, _) = step.kind, !exec.targets.isEmpty {
                     HStack(spacing: 5) {
-                        ForEach(exec.targets.prefix(5), id: \.self) { target in
+                        ForEach(Array(exec.targets.prefix(5).enumerated()), id: \.offset) { _, target in
                             Text(target)
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.secondary)
@@ -205,7 +209,6 @@ private struct AssistantTraceStepRow: View {
         }
     }
 
-    @ViewBuilder
     private func statusBadge(_ exec: AssistantToolExecution) -> some View {
         HStack(spacing: 4) {
             if exec.durationMs > 0 {
@@ -248,6 +251,7 @@ private struct AssistantTraceStepRow: View {
 public struct AssistantTraceStepDetailView: View {
     public let step: AssistantTraceStep
     @State private var copied = false
+    @State private var copyResetTask: Task<Void, Never>?
 
     public init(step: AssistantTraceStep) {
         self.step = step
@@ -278,16 +282,18 @@ public struct AssistantTraceStepDetailView: View {
                             Text(String(localized: "Targets", bundle: .module))
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
-                            HStack(spacing: 6) {
-                                ForEach(exec.targets, id: \.self) { target in
-                                    HStack(spacing: 4) {
-                                        Circle().fill(Color.green).frame(width: 6, height: 6)
-                                        Text(target)
-                                            .font(.caption.monospaced())
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(Array(exec.targets.enumerated()), id: \.offset) { _, target in
+                                        HStack(spacing: 4) {
+                                            Circle().fill(Color.green).frame(width: 6, height: 6)
+                                            Text(target)
+                                                .font(.caption.monospaced())
+                                        }
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(Color.primary.opacity(0.06), in: Capsule())
                                     }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(Color.primary.opacity(0.06), in: Capsule())
                                 }
                             }
                         }
@@ -319,24 +325,30 @@ public struct AssistantTraceStepDetailView: View {
         }
         .navigationTitle(step.title)
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.inline)
         #endif
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    AssistantPasteboard.copy(copyableText)
-                    copied = true
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .seconds(1.5))
-                        copied = false
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        AssistantPasteboard.copy(copyableText)
+                        copyResetTask?.cancel()
+                        copied = true
+                        copyResetTask = Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(1.5))
+                            guard !Task.isCancelled else { return }
+                            copied = false
+                        }
+                    } label: {
+                        Label(
+                            copied ? String(localized: "Copied", bundle: .module) : String(localized: "Copy", bundle: .module),
+                            systemImage: copied ? "checkmark" : "doc.on.doc"
+                        )
                     }
-                } label: {
-                    Label(
-                        copied ? String(localized: "Copied", bundle: .module) : String(localized: "Copy", bundle: .module),
-                        systemImage: copied ? "checkmark" : "doc.on.doc"
-                    )
                 }
             }
-        }
+            .onDisappear {
+                copyResetTask?.cancel()
+                copyResetTask = nil
+            }
     }
 }

@@ -32,11 +32,11 @@ private final class StubTool: AssistantTool, @unchecked Sendable {
     let argumentOrder: [String]
 
     init(name: String, properties: [String: JSONValue], required: [String] = [], order: [String] = []) {
-        self.functionName = name
-        self.displayName = name
-        self.activeStatusText = "Running \(name)…"
-        self.argumentOrder = order
-        self.schema = LLMToolSchema(
+        functionName = name
+        displayName = name
+        activeStatusText = "Running \(name)…"
+        argumentOrder = order
+        schema = LLMToolSchema(
             name: name,
             description: "Stub tool",
             inputSchema: [
@@ -198,12 +198,12 @@ private final class StubTool: AssistantTool, @unchecked Sendable {
         messages: messages,
         baseSystemPrompt: "System",
         tools: [],
-        tokenBudget: 64_000
+        tokenBudget: 64000
     )
 
     // Expect: user -> ONE assistant(2 toolCalls) -> toolResult(call_1) -> toolResult(call_2) -> assistant(final)
     #expect(prepared.turns.count == 5)
-    if case .assistant(let prose, let reasoning, let calls, _) = prepared.turns[1] {
+    if case let .assistant(prose, reasoning, calls, _) = prepared.turns[1] {
         #expect(prose.isEmpty)
         #expect(reasoning == "Let me check hosts and metrics together.")
         #expect(calls.map(\.id) == ["call_1", "call_2"])
@@ -219,7 +219,7 @@ private final class StubTool: AssistantTool, @unchecked Sendable {
     ]
     let repaired = ConversationContextBuilder.normalizeTurns(broken)
     #expect(repaired.count == 4)
-    if case .toolResult(let id, _, let content) = repaired[2] {
+    if case let .toolResult(id, _, content) = repaired[2] {
         #expect(id == "orphan")
         #expect(content == ".")
     } else {
@@ -270,7 +270,7 @@ private final class StubTool: AssistantTool, @unchecked Sendable {
     )
 
     let summaries = entries.compactMap { entry -> AssistantActivitySummary? in
-        if case .activity(let s) = entry { return s }
+        if case let .activity(s) = entry { return s }
         return nil
     }
     #expect(summaries.count == 1)
@@ -412,7 +412,7 @@ private final class StubTool: AssistantTool, @unchecked Sendable {
     #expect(!prepared.didPrune)
     #expect(prepared.systemPrompt.contains("Confirmed nginx runs on web-01."))
     #expect(prepared.turns.count == 1)
-    if case .user(let text, _, _) = prepared.turns[0] {
+    if case let .user(text, _, _) = prepared.turns[0] {
         #expect(text == "Latest follow-up")
     } else {
         Issue.record("Expected only post-compaction turn")
@@ -421,7 +421,7 @@ private final class StubTool: AssistantTool, @unchecked Sendable {
 
 @Test func contextBuilder_progressiveShrinkingRetainsMoreTurnsUnderTightBudget() {
     var msgs: [AssistantChatMessage] = []
-    let bigOut = String(repeating: "line\n", count: 2_500)
+    let bigOut = String(repeating: "line\n", count: 2500)
     for idx in 0 ..< 4 {
         msgs.append(AssistantChatMessage(role: .user, text: "Run check \(idx)"))
         msgs.append(AssistantChatMessage(
@@ -441,9 +441,9 @@ private final class StubTool: AssistantTool, @unchecked Sendable {
         messages: msgs,
         baseSystemPrompt: "Base",
         tools: [],
-        tokenBudget: 10_000
+        tokenBudget: 10000
     )
-    #expect(prepared.estimatedTokens <= 10_000)
+    #expect(prepared.estimatedTokens <= 10000)
     #expect(!prepared.didPrune)
     #expect(prepared.turns.count == 16)
 }
@@ -543,13 +543,13 @@ private final class StubTool: AssistantTool, @unchecked Sendable {
     #expect(ServerOpsSkillsCatalog.builtInSkills.count == 14)
 
     #if canImport(FoundationModels)
-    if #available(macOS 26.0, iOS 26.0, *) {
-        let toolSet = AssistantToolSet(tools: tools, injectReason: true)
-        let proxies = AssistantFoundationModelsToolProxy.makeProxies(from: toolSet) { _ in "{}" }
-        #expect(proxies.count == tools.count)
-        #expect(proxies.contains(where: { $0.name == "run_command" }))
-        #expect(proxies.contains(where: { $0.name == "list_hosts" }))
-        #expect(proxies.contains(where: { $0.name == "get_metrics" }))
-    }
+        if #available(macOS 26.0, iOS 26.0, *) {
+            let toolSet = AssistantToolSet(tools: tools, injectReason: true)
+            let proxies = AssistantFoundationModelsToolProxy.makeProxies(from: toolSet) { _ in "{}" }
+            #expect(proxies.count == tools.count)
+            #expect(proxies.contains(where: { $0.name == "run_command" }))
+            #expect(proxies.contains(where: { $0.name == "list_hosts" }))
+            #expect(proxies.contains(where: { $0.name == "get_metrics" }))
+        }
     #endif
 }

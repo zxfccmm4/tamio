@@ -7,9 +7,9 @@
 //
 
 import MachineStatusView
+import SwiftUI
 import TamioDesign
 import TamioModule
-import SwiftUI
 
 struct ServersView: View {
     @EnvironmentObject var store: TamioStore
@@ -38,8 +38,7 @@ struct ServersView: View {
             primary: ToolbarAction("New Server", systemImage: "plus", primary: true) {
                 router.presentNewServer = true
             }
-        ) {
-        } trailing: {
+        ) {} trailing: {
             Menu {
                 Button("From SSH Config (~/.ssh/config)…") { importsSSHConfig = true }
                 Button("From Other Clients (Xshell, WindTerm, FinalShell, Termius, CSV)…") { importsThirdParty = true }
@@ -72,7 +71,7 @@ struct ServersView: View {
                 .rxCard()
             } else if filtered.isEmpty {
                 EmptyStateView("No matches", systemImage: "magnifyingglass")
-                .rxCard()
+                    .rxCard()
             } else {
                 ServersTable(machines: sorted, selection: $selection) { machine in
                     ServerContextMenu(machine: machine)

@@ -11,9 +11,9 @@ import AVFoundation
 import SwiftUI
 
 #if os(macOS)
-import AppKit
+    import AppKit
 #elseif canImport(UIKit)
-import UIKit
+    import UIKit
 #endif
 
 // MARK: - Composer Attachments Strip
@@ -150,14 +150,19 @@ private struct AttachmentChip: View {
     @ViewBuilder
     private var thumbnail: some View {
         if attachment.kind == .image,
-           let data = attachment.previewImageData ?? attachment.imageData,
-           let image = platformImage(from: data)
+           let data = attachment.previewImageData ?? attachment.imageData
         {
-            image
-                .resizable()
-                .scaledToFill()
-                .frame(width: 26, height: 26)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            AssistantCachedImageView(
+                id: attachment.id,
+                data: data,
+                maxPixelSize: 80,
+                contentMode: .fill
+            ) {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(0.08))
+            }
+            .frame(width: 26, height: 26)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         } else {
             Image(systemName: attachment.systemImage)
                 .font(.system(size: 13, weight: .semibold))
@@ -168,18 +173,6 @@ private struct AttachmentChip: View {
                         .fill(Color.accentColor.opacity(0.12))
                 )
         }
-    }
-
-    private func platformImage(from data: Data) -> Image? {
-        #if os(macOS)
-        guard let nsImage = NSImage(data: data) else { return nil }
-        return Image(nsImage: nsImage)
-        #elseif canImport(UIKit)
-        guard let uiImage = UIImage(data: data) else { return nil }
-        return Image(uiImage: uiImage)
-        #else
-        return nil
-        #endif
     }
 }
 
@@ -198,15 +191,20 @@ public struct AttachmentPreviewSheet: View {
         NavigationStack {
             Group {
                 if attachment.kind == .image,
-                   let data = attachment.imageData ?? attachment.previewImageData,
-                   let image = platformImage(from: data)
+                   let data = attachment.imageData ?? attachment.previewImageData
                 {
                     ScrollView([.horizontal, .vertical]) {
-                        image
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: 720, maxHeight: 560)
-                            .padding(20)
+                        AssistantCachedImageView(
+                            id: attachment.id,
+                            data: data,
+                            maxPixelSize: 1600,
+                            contentMode: .fit
+                        ) {
+                            ProgressView()
+                                .frame(width: 200, height: 160)
+                        }
+                        .frame(maxWidth: 720, maxHeight: 560)
+                        .padding(20)
                     }
                 } else if attachment.kind == .audio {
                     audioPreviewBody
@@ -224,24 +222,24 @@ public struct AttachmentPreviewSheet: View {
             }
             .navigationTitle(attachment.name)
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+                .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar {
-                if !attachment.textContent.isEmpty {
-                    ToolbarItem(placement: .automatic) {
-                        Button {
-                            AssistantPasteboard.copy(attachment.textContent)
-                        } label: {
-                            Label(String(localized: "Copy", bundle: .module), systemImage: "doc.on.doc")
+                .toolbar {
+                    if !attachment.textContent.isEmpty {
+                        ToolbarItem(placement: .automatic) {
+                            Button {
+                                AssistantPasteboard.copy(attachment.textContent)
+                            } label: {
+                                Label(String(localized: "Copy", bundle: .module), systemImage: "doc.on.doc")
+                            }
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(String(localized: "Done", bundle: .module)) {
+                            dismiss()
                         }
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Done", bundle: .module)) {
-                        dismiss()
-                    }
-                }
-            }
         }
         .onDisappear {
             audioPlayer.stop()
@@ -298,18 +296,6 @@ public struct AttachmentPreviewSheet: View {
         }
         .padding(20)
     }
-
-    private func platformImage(from data: Data) -> Image? {
-        #if os(macOS)
-        guard let nsImage = NSImage(data: data) else { return nil }
-        return Image(nsImage: nsImage)
-        #elseif canImport(UIKit)
-        guard let uiImage = UIImage(data: data) else { return nil }
-        return Image(uiImage: uiImage)
-        #else
-        return nil
-        #endif
-    }
 }
 
 @MainActor
@@ -324,6 +310,11 @@ private final class AudioAttachmentPreviewPlayer: NSObject, AVAudioPlayerDelegat
             return
         }
         do {
+            #if os(iOS)
+                let audioSession = AVAudioSession.sharedInstance()
+                try? audioSession.setCategory(.playback, mode: .default)
+                try? audioSession.setActive(true)
+            #endif
             let p = try AVAudioPlayer(data: data)
             p.delegate = self
             p.prepareToPlay()
@@ -342,7 +333,7 @@ private final class AudioAttachmentPreviewPlayer: NSObject, AVAudioPlayerDelegat
         isPlaying = false
     }
 
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+    nonisolated func audioPlayerDidFinishPlaying(_: AVAudioPlayer, successfully _: Bool) {
         Task { @MainActor in
             self.isPlaying = false
             self.player = nil

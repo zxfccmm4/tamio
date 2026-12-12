@@ -1,5 +1,5 @@
-import TamioDesign
 import SwiftUI
+import TamioDesign
 
 struct ConfigPreview: View {
     @ObservedObject var model: ConfigEditorModel
@@ -15,7 +15,7 @@ struct ConfigPreview: View {
             CardHead(ConfigLayout.tr("preview.title", default: "Preview")) {
                 RXSegmented(selection: $dark, options: [
                     .init(false, ConfigLayout.tr("preview.mode.light", default: "Light")),
-                    .init(true, ConfigLayout.tr("preview.mode.dark", default: "Dark"))
+                    .init(true, ConfigLayout.tr("preview.mode.dark", default: "Dark")),
                 ], caps: false)
             }
             VStack(alignment: .leading, spacing: 0) {
@@ -41,7 +41,7 @@ struct ConfigPreview: View {
                                 HStack(spacing: 2) {
                                     Text(shell.prompt).foregroundStyle(Color(configHex: document.effectivePalette(2, dark: dark)))
                                     ConfigCommandInput(shell: shell, color: foreground, fontName: family, size: size).frame(minWidth: 70)
-                                    }.id("input")
+                                }.id("input")
                             }.font(.custom(family, size: size)).padding(12).frame(maxWidth: .infinity, alignment: .leading)
                         }.frame(minHeight: 200, idealHeight: 280, maxHeight: 420)
                             .background(Color(configHex: document.effectiveColor("background", dark: dark)))
@@ -51,7 +51,7 @@ struct ConfigPreview: View {
             }.clipShape(RoundedRectangle(cornerRadius: RX.Radius.md, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: RX.Radius.md, style: .continuous).strokeBorder(Color.rxHairline))
             HStack(spacing: 2) {
-                ForEach(0..<16, id: \.self) { i in
+                ForEach(0 ..< 16, id: \.self) { i in
                     Rectangle().fill(Color(configHex: document.effectivePalette(i, dark: dark))).frame(height: 14)
                         .help(String(format: ConfigLayout.tr("preview.palette.format", default: "Palette %d"), i))
                 }
@@ -67,6 +67,7 @@ struct ConfigPreview: View {
         }.padding(18)
     }
 }
+
 struct ConfigCursorPreview: View {
     let document: ConfigDocument
     let dark: Bool

@@ -8,9 +8,9 @@
 //
 
 import Combine
+import SwiftUI
 import TamioModule
 import TamioTerminal
-import SwiftUI
 
 struct BatchRunSheet: View {
     let snippet: RDSnippet
@@ -143,7 +143,7 @@ struct BatchRunSheet: View {
         return String(format: "%.1f s", max(0, seconds))
     }
 
-    @ViewBuilder var output: some View {
+    var output: some View {
         ZStack {
             ForEach(machines, id: \.self) { machine in
                 BatchOutputView(machine: machine)

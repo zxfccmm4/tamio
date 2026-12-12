@@ -142,10 +142,13 @@ final class SessionActivityController {
                 || lastState?.primarySessionID != state.primarySessionID
                 || lastState?.activeCount != state.activeCount
                 || lastState?.isGhostRemote != state.isGhostRemote
-                || state.mode == .aiAssistant
+                || lastState?.aiPhase != state.aiPhase
+                || lastState?.aiStepCount != state.aiStepCount
+                || lastState?.aiCommandPreview != state.aiCommandPreview
 
             let now = Date()
-            if !majorChange, now.timeIntervalSince(lastUpdateAt) < 3 {
+            let minInterval: TimeInterval = state.mode == .aiAssistant ? 1.5 : 3.0
+            if !majorChange, now.timeIntervalSince(lastUpdateAt) < minInterval {
                 return
             }
 
@@ -341,8 +344,8 @@ final class SessionActivityController {
             }
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self, self.aiObservationGeneration == generation else { return }
-                self.scheduleCoalescedAISync()
+                guard let self, aiObservationGeneration == generation else { return }
+                scheduleCoalescedAISync()
             }
         }
     }
@@ -352,8 +355,8 @@ final class SessionActivityController {
         aiObservationResyncTask = Task { @MainActor [weak self] in
             await Task.yield()
             guard let self, !Task.isCancelled else { return }
-            self.aiObservationResyncTask = nil
-            self.sync()
+            aiObservationResyncTask = nil
+            sync()
         }
     }
 
@@ -587,9 +590,9 @@ final class SessionActivityController {
             .map { $0[machineID] }
             .removeDuplicates(by: { $0?.id == $1?.id })
             .sink { [weak self] session in
-                guard let self, let session, self.lastTelemetryMachineID == machineID else { return }
-                self.subscribe(to: session)
-                self.sync()
+                guard let self, let session, lastTelemetryMachineID == machineID else { return }
+                subscribe(to: session)
+                sync()
             }
             .store(in: &telemetryCancellables)
     }

@@ -73,8 +73,8 @@
             shell.destroyPermanently()
         }
 
-        // sshd takes RSA keys only with SHA-2 signatures, as OpenSSH has
-        // since 8.8.
+        /// sshd takes RSA keys only with SHA-2 signatures, as OpenSSH has
+        /// since 8.8.
         func testAnRSAKeyTheAgentHoldsSignsIn() throws {
             try authorizeNewKey("rsa", type: "rsa")
             try addToAgent("rsa")
@@ -95,10 +95,10 @@
             }
         }
 
-        // The SSH library's own order of host key kinds has changed between
-        // versions (1.10 asked for ECDSA first, 1.11 for Ed25519), and the
-        // server presents the first kind asked for. A key saved under either
-        // order has to be the one presented, or it looks changed.
+        /// The SSH library's own order of host key kinds has changed between
+        /// versions (1.10 asked for ECDSA first, 1.11 for Ed25519), and the
+        /// server presents the first kind asked for. A key saved under either
+        /// order has to be the one presented, or it looks changed.
         func testTheSavedHostKeyIsPresentedWhateverTheLibraryPrefers() throws {
             try addToAgent("accepted")
             let first = signIn(with: agentIdentity())
@@ -110,7 +110,7 @@
             KnownHosts.shared.forget(host: "127.0.0.1", port: port)
             let other = learned.type == "ssh-ed25519" ? "host_ecdsa.pub" : "host.pub"
             let line = try String(contentsOfFile: path(other), encoding: .utf8).split(separator: " ")
-            let otherKey = KnownHosts.HostKey(type: String(line[0]), key: try XCTUnwrap(Data(base64Encoded: String(line[1]))))
+            let otherKey = try KnownHosts.HostKey(type: String(line[0]), key: XCTUnwrap(Data(base64Encoded: String(line[1]))))
             XCTAssertNotEqual(otherKey.type, learned.type)
             XCTAssertTrue(KnownHosts.shared.accepts(otherKey, host: "127.0.0.1", port: port))
 

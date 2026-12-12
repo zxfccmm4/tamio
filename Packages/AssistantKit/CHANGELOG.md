@@ -2,6 +2,38 @@
 
 All notable changes to AssistantKit are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com) and follows [Semantic Versioning](https://semver.org).
 
+## 0.3.3 - 2026-12-12
+
+### Performance
+- **Core engine, streaming & storage throughput (`AssistantKit`)**:
+  - Add per-conversation debounced write coalescing with read-your-own-writes consistency, reusable JSON coders, and bounded 4-worker cancellable lightweight `SearchableMessage` full-text search in `AssistantConversationDiskStore`.
+  - Switch `BalancedEmitter` to O(1) cursor slicing, make `ConversationContextBuilder` single-pass incremental with UTF-8 token estimation, add O(1) conversation ID lookup and a 12-session LRU cache to `AssistantManager`, and replace `AssistantSession`'s per-token watchdog respawns with a single-loop watchdog, `ReasoningFlushGate`, batched mutations, and off-`@MainActor` compaction/thumbnailing.
+  - Reuse a persistent streaming `URLSession`, add `Base64EncodingCache` and UTF-8 data-URL parsing in `RemoteLLMClient`, run `AssistantMCP` tool refreshes concurrently, and add single-decode `AssistantImageProcessor.processWithPreview`.
+- **Markdown rendering, transcript & composer UI (`AssistantUI`)**:
+  - Enable `MarkdownView`'s `inlineDecorationCacheKey` and `defersLayoutDuringContentUpdate = true` on `AssistantMarkdownStreamView`, replace cancel-respawn streaming parses with single-flight coalescing, bound `AssistantMarkdownContentCache` (`NSCache`, 160 entries / 24 MB) with Dynamic Type keys, and add a 48 MB `AssistantDecodedImageCache` + `AssistantCachedImageView`.
+  - Isolate `@Observable` invalidation boundaries across `AssistantTranscriptView`, `AssistantMessageRow`, `UnifiedComposerView`, `AttachmentsBarView`, and workspace/sidebar/popover/settings views; offload PDF page counting/rendering and iOS clipboard image pasting off `@MainActor`; eliminate eager Markdown export in toolbars and history rows via lazy `AssistantMarkdownTransferable`; and remove synchronous Keychain reads from Settings `init`.
+- **Metal disintegration FX & long-image capture**:
+  - Compile the 12 Metal dust pipelines asynchronously off `@MainActor` (`AssistantDustMetalPipelines.warmUpAsync()` / `sharedIfReady`) with smooth `.easeOut` fallback, shrink idle `CAMetalLayer` drawables to `1×1` to release Retina IOSurface VRAM, batch multi-item disintegrations into a single render pass and single iOS window snapshot, switch particle quads to 4-vertex `.triangleStrip` with `[[flat]]` varyings and early dead-particle / post-sweep Perlin exits, and eliminate per-frame array allocations and redundant Jacobi bindings in `AssistantDustFluidSimulation`.
+  - Split `AssistantConversationCapture` into `@MainActor renderCGImage` + `nonisolated encodePNG` + `renderPNGDataAsync`, enforce a 32 MP / 16,384 px ceiling to prevent iOS Jetsam OOMs on huge chats, reuse `AssistantMarkdownContentCache`, and eliminate Dark Mode double rendering and in-`body` PNG decoding in `AssistantConversationExportSheet`.
+
+### Fixes
+- **Core safety, UB & concurrency races**:
+  - Fix escaping-pointer UB in `AssistantImageProcessor`, replace full-buffer copying with zero-copy WAV parsing and explicit `AVAudioFile` flushing/size caps in `AssistantAudioProcessor`, preserve CRLF and trailing characters in `AssistantCitationResolver`, guard non-finite and out-of-range `Double` conversions in `AssistantJSONValue`, and prevent duplicate-key traps in `AIModelCatalog.partitioned`.
+  - Enforce mutual exclusion between `AssistantLocalInferenceQueue.requestOffload()` and concurrent `acquire()`, coalesce/cancel `AssistantMCP` handshakes with proper SSE framing and 401 retry guards, fix credential resurrection and custom header precedence in `AssistantProviders` / `RemoteLLMClient`, flush debounced index writes in `AssistantConversationDiskStore.flushPendingWrites()`, guard stale session cleanup with `activeRunToken`, deactivate `AVAudioSession` after dictation/playback, and break the `CADisplayLink` retain cycle in `AssistantDustMetalHostView`.
+- **Demo hardening & codebase modularization**:
+  - Harden `MockLocalServer` (`Content-Length` validation, 16 MB request cap, `deinit` listener cleanup, zero-allocation base64 size estimation) and offload `DemoCoordinator` EXIF/PDF fixture generation off `@MainActor`.
+  - Split oversized session and iOS/macOS provider views into cohesive files (`AssistantSession+Streaming.swift`, `AssistantSession+PostActions.swift`, `AssistantIOSProviderEditorView.swift`, `AssistantIOSModelPickers.swift`, `AssistantIOSSkillsView.swift`, `AssistantIOSBottomAccessory.swift`, `AssistantIOSCopilotSheet.swift`, `AssistantMacProviderEditorDetail.swift`, `AssistantMacPreferencesDetail.swift`) and add 11 regression tests (`PerformanceAndSafetyTests`, bringing the suite to 54 tests total).
+
+## 0.3.2 - 2026-12-12
+
+### Fixes
+- **Discard `Set.insert` result inside `withAnimation` in `AssistantIOSProvidersView`**: Explicitly discard the `(inserted: Bool, memberAfterInsert: String)` return value of `expandedProviderIDs.insert(provider.id)` inside `Button`'s `withAnimation` closure so `AssistantUI` compiles cleanly for iOS under Xcode 26 / Swift 6.3.
+
+## 0.3.1 - 2026-12-12
+
+### Fixes
+- **Xcode 26 / Swift 6.3 iOS type-checker compatibility**: Split the deeply nested `List` body inside `AssistantIOSProvidersView.swift` into dedicated `@ViewBuilder` helper sections (`pinnedModelsSection`, `appleIntelligenceSection`, `providerGroupSection`, `providerModelRow`, `vendorFilterMenu`) so `AssistantUI` compiles cleanly for iOS under Xcode 26.x without hitting expression type-checking limits.
+
 ## 0.3.0 - 2026-12-12
 
 ### Features

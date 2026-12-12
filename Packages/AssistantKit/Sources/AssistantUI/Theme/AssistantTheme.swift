@@ -11,9 +11,9 @@
 import SwiftUI
 
 #if os(macOS)
-import AppKit
+    import AppKit
 #elseif canImport(UIKit)
-import UIKit
+    import UIKit
 #endif
 
 // MARK: - Appearance-Aware Color Helper
@@ -21,30 +21,30 @@ import UIKit
 private extension Color {
     init(assistantLight light: UInt32, dark: UInt32) {
         #if os(macOS)
-        let color = NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let v = isDark ? dark : light
-            return NSColor(
-                srgbRed: CGFloat((v >> 24) & 0xFF) / 255,
-                green: CGFloat((v >> 16) & 0xFF) / 255,
-                blue: CGFloat((v >> 8) & 0xFF) / 255,
-                alpha: CGFloat(v & 0xFF) / 255
-            )
-        }
-        self.init(nsColor: color)
+            let color = NSColor(name: nil) { appearance in
+                let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                let v = isDark ? dark : light
+                return NSColor(
+                    srgbRed: CGFloat((v >> 24) & 0xFF) / 255,
+                    green: CGFloat((v >> 16) & 0xFF) / 255,
+                    blue: CGFloat((v >> 8) & 0xFF) / 255,
+                    alpha: CGFloat(v & 0xFF) / 255
+                )
+            }
+            self.init(nsColor: color)
         #elseif canImport(UIKit)
-        let color = UIColor { traits in
-            let v = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(
-                red: CGFloat((v >> 24) & 0xFF) / 255,
-                green: CGFloat((v >> 16) & 0xFF) / 255,
-                blue: CGFloat((v >> 8) & 0xFF) / 255,
-                alpha: CGFloat(v & 0xFF) / 255
-            )
-        }
-        self.init(uiColor: color)
+            let color = UIColor { traits in
+                let v = traits.userInterfaceStyle == .dark ? dark : light
+                return UIColor(
+                    red: CGFloat((v >> 24) & 0xFF) / 255,
+                    green: CGFloat((v >> 16) & 0xFF) / 255,
+                    blue: CGFloat((v >> 8) & 0xFF) / 255,
+                    alpha: CGFloat(v & 0xFF) / 255
+                )
+            }
+            self.init(uiColor: color)
         #else
-        self = .clear
+            self = .clear
         #endif
     }
 }
@@ -67,6 +67,11 @@ public struct AssistantTheme: Equatable, Sendable {
     public var composerSurfaceStyle: AssistantComposerSurfaceStyle
 
     public static let defaultAccentColor = Color(assistantLight: 0x4B49_C8FF, dark: 0x8583_FFFF)
+    #if os(macOS)
+        private static let defaultSurfaceColor = Color(assistantLight: 0xFFFF_FFFF, dark: 0x2627_2BFF)
+        private static let defaultSecondarySurfaceColor = Color(assistantLight: 0xF1F2_F5FF, dark: 0x1F20_23FF)
+        private static let defaultBorderColor = Color(assistantLight: 0xE3E5_EAFF, dark: 0x3A3B_40FF)
+    #endif
 
     public init(
         accentColor: Color? = nil,
@@ -78,13 +83,13 @@ public struct AssistantTheme: Equatable, Sendable {
     ) {
         self.accentColor = accentColor ?? Self.defaultAccentColor
         #if os(macOS)
-        self.surfaceColor = surfaceColor ?? Color(assistantLight: 0xFFFF_FFFF, dark: 0x2627_2BFF)
-        self.secondarySurfaceColor = secondarySurfaceColor ?? Color(assistantLight: 0xF1F2_F5FF, dark: 0x1F20_23FF)
-        self.borderColor = borderColor ?? Color(assistantLight: 0xE3E5_EAFF, dark: 0x3A3B_40FF)
+            self.surfaceColor = surfaceColor ?? Self.defaultSurfaceColor
+            self.secondarySurfaceColor = secondarySurfaceColor ?? Self.defaultSecondarySurfaceColor
+            self.borderColor = borderColor ?? Self.defaultBorderColor
         #else
-        self.surfaceColor = surfaceColor ?? Color(.secondarySystemGroupedBackground)
-        self.secondarySurfaceColor = secondarySurfaceColor ?? Color(.systemGroupedBackground)
-        self.borderColor = borderColor ?? Color.primary.opacity(0.08)
+            self.surfaceColor = surfaceColor ?? Color(.secondarySystemGroupedBackground)
+            self.secondarySurfaceColor = secondarySurfaceColor ?? Color(.systemGroupedBackground)
+            self.borderColor = borderColor ?? Color.primary.opacity(0.08)
         #endif
         self.composerCornerRadius = composerCornerRadius
         self.composerSurfaceStyle = composerSurfaceStyle
@@ -133,10 +138,12 @@ public struct AssistantCardBackground: View {
     @Environment(\.colorScheme) private var colorScheme
     public var radius: CGFloat
     public var forceSolid: Bool
+    public var showsShadow: Bool
 
-    public init(radius: CGFloat = 18, forceSolid: Bool = false) {
+    public init(radius: CGFloat = 18, forceSolid: Bool = false, showsShadow: Bool = true) {
         self.radius = radius
         self.forceSolid = forceSolid
+        self.showsShadow = showsShadow
     }
 
     public var body: some View {
@@ -155,7 +162,12 @@ public struct AssistantCardBackground: View {
             shape
                 .fill(theme.surfaceColor)
                 .overlay(shape.strokeBorder(theme.borderColor, lineWidth: 0.5))
-                .shadow(color: .black.opacity(colorScheme == .dark ? 0.22 : 0.05), radius: 8, x: 0, y: 3)
+                .shadow(
+                    color: showsShadow ? .black.opacity(colorScheme == .dark ? 0.22 : 0.05) : .clear,
+                    radius: showsShadow ? 8 : 0,
+                    x: 0,
+                    y: showsShadow ? 3 : 0
+                )
         }
     }
 }
@@ -171,8 +183,8 @@ public struct AssistantComposerCardBackground: ViewModifier {
     public func body(content: Content) -> some View {
         let effectiveRadius = radius ?? theme.composerCornerRadius
         content
-            .background(AssistantCardBackground(radius: effectiveRadius))
             .clipShape(RoundedRectangle(cornerRadius: effectiveRadius, style: .continuous))
+            .background(AssistantCardBackground(radius: effectiveRadius))
     }
 }
 
@@ -240,7 +252,7 @@ private struct AssistantRiseModifier: ViewModifier {
 
     init(index: Int, shown: Bool) {
         self.index = index
-        self._shown = State(initialValue: shown)
+        _shown = State(initialValue: shown)
     }
 
     func body(content: Content) -> some View {
@@ -287,24 +299,24 @@ public extension View {
 public enum AssistantPasteboard {
     public static func copy(_ text: String) {
         #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
         #elseif canImport(UIKit)
-        UIPasteboard.general.string = text
+            UIPasteboard.general.string = text
         #endif
     }
 
     public static func copyImage(_ pngData: Data) {
         #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setData(pngData, forType: .png)
-        if let image = NSImage(data: pngData) {
-            NSPasteboard.general.writeObjects([image])
-        }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setData(pngData, forType: .png)
+            if let image = NSImage(data: pngData) {
+                NSPasteboard.general.writeObjects([image])
+            }
         #elseif canImport(UIKit)
-        if let image = UIImage(data: pngData) {
-            UIPasteboard.general.image = image
-        }
+            if let image = UIImage(data: pngData) {
+                UIPasteboard.general.image = image
+            }
         #endif
     }
 }

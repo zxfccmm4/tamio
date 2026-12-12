@@ -110,11 +110,11 @@ public extension AIWireFormat {
     var localizedPickerTitle: String {
         switch self {
         case .openAIChatCompletions:
-            return String(localized: "Chat Completions (/chat/completions)", bundle: .module)
+            String(localized: "Chat Completions (/chat/completions)", bundle: .module)
         case .openAIResponses:
-            return String(localized: "Responses API (/responses)", bundle: .module)
+            String(localized: "Responses API (/responses)", bundle: .module)
         case .anthropicMessages:
-            return String(localized: "Anthropic Messages (/messages)", bundle: .module)
+            String(localized: "Anthropic Messages (/messages)", bundle: .module)
         }
     }
 }
@@ -125,7 +125,7 @@ public struct AIProviderCustomHeadersEditor: View {
     @Binding var rows: [AIProviderHeaderRow]
 
     public init(rows: Binding<[AIProviderHeaderRow]>) {
-        self._rows = rows
+        _rows = rows
     }
 
     public var body: some View {
@@ -160,11 +160,11 @@ public struct AIProviderCustomHeadersEditor: View {
                         )
                         .font(.caption.monospaced())
                         #if os(macOS)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(minWidth: 110, maxWidth: 170)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(minWidth: 110, maxWidth: 170)
                         #else
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
                         #endif
 
                         TextField(
@@ -173,10 +173,10 @@ public struct AIProviderCustomHeadersEditor: View {
                         )
                         .font(.caption.monospaced())
                         #if os(macOS)
-                        .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(.roundedBorder)
                         #else
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
                         #endif
 
                         Button(role: .destructive) {
@@ -202,20 +202,20 @@ public struct AIProviderAdditionalBodyEditor: View {
     @Binding var jsonText: String
 
     public init(jsonText: Binding<String>) {
-        self._jsonText = jsonText
-    }
-
-    private var parseResult: Result<[String: AssistantJSONValue], AIProviderBodyFieldsJSONCodec.ParseError> {
-        AIProviderBodyFieldsJSONCodec.parse(jsonText)
+        _jsonText = jsonText
     }
 
     public var body: some View {
+        let parsed = AIProviderBodyFieldsJSONCodec.parse(jsonText)
+        let hasError = if case .failure = parsed { true } else { false }
+        let borderColor: Color = hasError ? .red.opacity(0.6) : Color.primary.opacity(0.12)
+
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Text(String(localized: "Additional Body Fields (JSON)", bundle: .module))
                     .font(.subheadline.weight(.medium))
                 Spacer()
-                switch parseResult {
+                switch parsed {
                 case let .success(dict):
                     if !dict.isEmpty {
                         Button(String(localized: "Format", bundle: .module)) {
@@ -238,10 +238,10 @@ public struct AIProviderAdditionalBodyEditor: View {
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $jsonText)
                     .font(.system(.caption, design: .monospaced))
-                    #if os(iOS)
+                #if os(iOS)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    #endif
+                #endif
                     .frame(minHeight: 74, maxHeight: 132)
                     .padding(4)
                     .background(
@@ -253,7 +253,7 @@ public struct AIProviderAdditionalBodyEditor: View {
                             .strokeBorder(borderColor, lineWidth: 0.75)
                     )
 
-                if jsonText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if jsonText.allSatisfy(\.isWhitespace) {
                     Text("{\"reasoning_effort\": \"high\"}")
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.tertiary)
@@ -263,7 +263,7 @@ public struct AIProviderAdditionalBodyEditor: View {
                 }
             }
 
-            if case let .failure(parseError) = parseResult {
+            if case let .failure(parseError) = parsed {
                 Text(parseError.message)
                     .font(.caption2)
                     .foregroundStyle(.red)
@@ -274,13 +274,6 @@ public struct AIProviderAdditionalBodyEditor: View {
             }
         }
         .padding(.vertical, 2)
-    }
-
-    private var borderColor: Color {
-        if case .failure = parseResult {
-            return .red.opacity(0.6)
-        }
-        return Color.primary.opacity(0.12)
     }
 }
 
@@ -294,7 +287,7 @@ public struct AIProviderCapabilitiesOverrideEditor: View {
         override: Binding<AssistantModelCapabilities?>,
         inferred: AssistantModelCapabilities
     ) {
-        self._override = override
+        _override = override
         self.inferred = inferred
     }
 
@@ -386,8 +379,8 @@ public extension LLMTokenUsage {
         if count >= 1_000_000 {
             return String(format: "%.1fM", Double(count) / 1_000_000)
         }
-        if count >= 1_000 {
-            return String(format: "%.1fK", Double(count) / 1_000)
+        if count >= 1000 {
+            return String(format: "%.1fK", Double(count) / 1000)
         }
         return "\(count)"
     }
@@ -413,7 +406,7 @@ private struct ConfigExchangeJSONDocument: FileDocument {
         }
     }
 
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+    func fileWrapper(configuration _: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: Data(text.utf8))
     }
 }
@@ -440,9 +433,13 @@ public struct AssistantConfigExchangeSheet: View {
     @State private var showFileExporter = false
 
     @State private var importJSON = ""
+    @State private var parsedImportBundle: Result<AssistantConfigExchangeBundle, Error>?
     @State private var replaceExisting = true
     @State private var showFileImporter = false
     @State private var statusBanner: (isError: Bool, message: String)?
+    @State private var copyResetTask: Task<Void, Never>?
+    @State private var refreshTask: Task<Void, Never>?
+    @State private var fileReadTask: Task<Void, Never>?
 
     public init(
         assistant: AssistantManager,
@@ -451,13 +448,16 @@ public struct AssistantConfigExchangeSheet: View {
     ) {
         self.assistant = assistant
         self.scopedProviderID = scopedProviderID
-        self._mode = State(initialValue: initialMode)
+        _mode = State(initialValue: initialMode)
     }
 
-    private var parsedImportBundle: Result<AssistantConfigExchangeBundle, Error>? {
-        let trimmed = importJSON.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        return Result { try AssistantConfigExchangeBundle.decodeJSONString(trimmed) }
+    private func updateParsedImportBundle(for raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            parsedImportBundle = nil
+            return
+        }
+        parsedImportBundle = Result { try AssistantConfigExchangeBundle.decodeJSONString(trimmed) }
     }
 
     public var body: some View {
@@ -482,51 +482,70 @@ public struct AssistantConfigExchangeSheet: View {
             }
             .navigationTitle(String(localized: "Config Exchange", bundle: .module))
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+                .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Done", bundle: .module)) { dismiss() }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(String(localized: "Done", bundle: .module)) { dismiss() }
+                    }
                 }
-            }
         }
         .tint(theme.accentColor)
         #if os(macOS)
-        .frame(minWidth: 540, idealWidth: 580, minHeight: 460, idealHeight: 520)
+            .frame(minWidth: 540, idealWidth: 580, minHeight: 460, idealHeight: 520)
         #endif
-        .task(id: includeSecrets) {
-            await refreshExportPreview()
-        }
-        .fileExporter(
-            isPresented: $showFileExporter,
-            document: ConfigExchangeJSONDocument(text: exportedJSON),
-            contentType: .json,
-            defaultFilename: "assistant-config"
-        ) { result in
-            if case let .failure(error) = result {
-                statusBanner = (true, error.localizedDescription)
+            .task(id: includeSecrets) {
+                await refreshExportPreview()
             }
-        }
-        .fileImporter(
-            isPresented: $showFileImporter,
-            allowedContentTypes: [.json, .plainText],
-            allowsMultipleSelection: false
-        ) { result in
-            switch result {
-            case let .success(urls):
-                guard let url = urls.first else { return }
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                if let data = try? Data(contentsOf: url),
-                   let text = String(data: data, encoding: .utf8)
-                {
-                    importJSON = text
-                    statusBanner = nil
+            .onChange(of: importJSON) { _, next in
+                updateParsedImportBundle(for: next)
+            }
+            .onDisappear {
+                copyResetTask?.cancel()
+                copyResetTask = nil
+                refreshTask?.cancel()
+                refreshTask = nil
+                fileReadTask?.cancel()
+                fileReadTask = nil
+            }
+            .fileExporter(
+                isPresented: $showFileExporter,
+                document: ConfigExchangeJSONDocument(text: exportedJSON),
+                contentType: .json,
+                defaultFilename: "assistant-config"
+            ) { result in
+                if case let .failure(error) = result {
+                    statusBanner = (true, error.localizedDescription)
                 }
-            case let .failure(error):
-                statusBanner = (true, error.localizedDescription)
             }
-        }
+            .fileImporter(
+                isPresented: $showFileImporter,
+                allowedContentTypes: [.json, .plainText],
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case let .success(urls):
+                    guard let url = urls.first else { return }
+                    fileReadTask?.cancel()
+                    fileReadTask = Task { @MainActor in
+                        let loaded: Result<String, Error> = await Task.detached(priority: .userInitiated) {
+                            let scoped = url.startAccessingSecurityScopedResource()
+                            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                            return Result { try String(contentsOf: url, encoding: .utf8) }
+                        }.value
+                        guard !Task.isCancelled else { return }
+                        switch loaded {
+                        case let .success(text):
+                            importJSON = text
+                            statusBanner = nil
+                        case let .failure(error):
+                            statusBanner = (true, error.localizedDescription)
+                        }
+                    }
+                case let .failure(error):
+                    statusBanner = (true, error.localizedDescription)
+                }
+            }
     }
 
     private var exportTab: some View {
@@ -568,9 +587,11 @@ public struct AssistantConfigExchangeSheet: View {
                 Button {
                     AssistantPasteboard.copy(exportedJSON)
                     AssistantHaptics.play(.success, strength: assistant.hapticStrength)
+                    copyResetTask?.cancel()
                     copiedExport = true
-                    Task { @MainActor in
+                    copyResetTask = Task { @MainActor in
                         try? await Task.sleep(for: .seconds(1.5))
+                        guard !Task.isCancelled else { return }
                         copiedExport = false
                     }
                 } label: {
@@ -632,10 +653,10 @@ public struct AssistantConfigExchangeSheet: View {
 
             TextEditor(text: $importJSON)
                 .font(.system(.caption, design: .monospaced))
-                #if os(iOS)
+            #if os(iOS)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                #endif
+            #endif
                 .padding(6)
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(
@@ -716,7 +737,8 @@ public struct AssistantConfigExchangeSheet: View {
                     bundle: .module
                 )
             )
-            Task { await refreshExportPreview() }
+            refreshTask?.cancel()
+            refreshTask = Task { await refreshExportPreview() }
         } catch {
             AssistantHaptics.play(.error, strength: assistant.hapticStrength)
             statusBanner = (true, error.localizedDescription)
@@ -725,11 +747,11 @@ public struct AssistantConfigExchangeSheet: View {
 
     private func readClipboardString() -> String? {
         #if os(macOS)
-        NSPasteboard.general.string(forType: .string)
+            NSPasteboard.general.string(forType: .string)
         #elseif canImport(UIKit)
-        UIPasteboard.general.string
+            UIPasteboard.general.string
         #else
-        nil
+            nil
         #endif
     }
 }

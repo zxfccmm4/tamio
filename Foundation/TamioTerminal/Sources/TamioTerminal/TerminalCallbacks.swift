@@ -66,12 +66,11 @@ struct TerminalInputDecoder {
         var end = bytes.count
         if let lead = bytes.indices.last(where: { bytes[$0] & 0xC0 != 0x80 }) {
             let first = bytes[lead]
-            let count: Int
-            switch first {
-            case 0xC2...0xDF: count = 2
-            case 0xE0...0xEF: count = 3
-            case 0xF0...0xF4: count = 4
-            default: count = 1
+            let count = switch first {
+            case 0xC2 ... 0xDF: 2
+            case 0xE0 ... 0xEF: 3
+            case 0xF0 ... 0xF4: 4
+            default: 1
             }
             if bytes.count - lead < count { end = lead }
         }

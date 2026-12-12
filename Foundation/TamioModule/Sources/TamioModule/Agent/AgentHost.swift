@@ -33,6 +33,9 @@ public struct AgentHost: Codable, Equatable, Sendable {
     /// Per-host MCP access level: "full" or "observe". ("disabled" hosts are omitted.)
     public var agentAccess: String
 
+    @MainActor
+    private static let iso8601Formatter = ISO8601DateFormatter()
+
     /// Built on the main thread, from the store.
     @MainActor
     public init(_ machine: RDMachine) {
@@ -59,7 +62,7 @@ public struct AgentHost: Codable, Equatable, Sendable {
             keyType = nil
         }
         lastConnected = machine.lastConnection.timeIntervalSince1970 > 0
-            ? ISO8601DateFormatter().string(from: machine.lastConnection)
+            ? Self.iso8601Formatter.string(from: machine.lastConnection)
             : nil
         proxyCommand = machine.proxyCommand
         agentAccess = machine.agentAccess.rawValue

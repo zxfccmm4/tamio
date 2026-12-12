@@ -8,10 +8,15 @@
 import Foundation
 import NSRemoteShell
 
-private let documentEncoder = PropertyListEncoder()
-private let documentDecoder = PropertyListDecoder()
 private let crypto: AES = .shared
 private let storeQueue = DispatchQueue(label: "sb.moe.tamio.store")
+/// Owned exclusively by `storeQueue`; binary plist is 3–5x faster and ~60%
+/// smaller than XML while remaining 100% readable by `PropertyListDecoder`.
+private let storeBinaryEncoder: PropertyListEncoder = {
+    let encoder = PropertyListEncoder()
+    encoder.outputFormat = .binary
+    return encoder
+}()
 
 /// How long a change may wait before it is stored: monitoring touches the
 /// machine group every few seconds per machine, and each touch used to be
@@ -24,12 +29,20 @@ private let storeWriteDebounce: TimeInterval = 1.5
 private final class DeferredStoreWrites: @unchecked Sendable {
     static let shared = DeferredStoreWrites()
 
-    private var pending: [TamioStore.UserDefaultKey: (item: DispatchWorkItem, write: () -> Void)] = [:]
+    private var pending: [TamioStore.UserDefaultKey: (item: DispatchWorkItem, write: @Sendable () -> Void)] = [:]
+    private var order: [TamioStore.UserDefaultKey] = []
 
-    func schedule(_ key: TamioStore.UserDefaultKey, write: @escaping () -> Void) {
+    func schedule(_ key: TamioStore.UserDefaultKey, write: @escaping @Sendable () -> Void) {
         pending[key]?.item.cancel()
+        if let existing = order.firstIndex(of: key) {
+            order.remove(at: existing)
+        }
+        order.append(key)
         let item = DispatchWorkItem { [weak self] in
             self?.pending[key] = nil
+            if let idx = self?.order.firstIndex(of: key) {
+                self?.order.remove(at: idx)
+            }
             storeQueue.async(execute: write)
         }
         pending[key] = (item, write)
@@ -39,24 +52,35 @@ private final class DeferredStoreWrites: @unchecked Sendable {
     func cancel(_ key: TamioStore.UserDefaultKey) {
         pending[key]?.item.cancel()
         pending[key] = nil
+        if let idx = order.firstIndex(of: key) {
+            order.remove(at: idx)
+        }
     }
 
-    /// Stores everything still waiting, in the order the writes were
-    /// scheduled, and returns once the bytes are on disk.
-    func flush() {
+    /// Stores everything still waiting, in FIFO order. Pass `wait: false` on
+    /// app resign-active to avoid blocking `@MainActor`, or `wait: true` on
+    /// termination / tests so the bytes are on disk before returning.
+    func flush(wait: Bool = true) {
+        let keys = order
         let entries = pending
+        order.removeAll()
         pending.removeAll()
-        for entry in entries {
-            entry.value.item.cancel()
-            // Serial and first-in-first-out: a write of the same key that
-            // already fired runs first, this newer value lands after it.
-            storeQueue.sync(execute: entry.value.write)
+        for key in keys {
+            guard let entry = entries[key] else { continue }
+            entry.item.cancel()
+            if wait {
+                // Serial and first-in-first-out: a write of the same key that
+                // already fired runs first, this newer value lands after it.
+                storeQueue.sync(execute: entry.write)
+            } else {
+                storeQueue.async(execute: entry.write)
+            }
         }
     }
 }
 
 public extension TamioStore {
-    enum UserDefaultKey: String {
+    enum UserDefaultKey: String, Sendable {
         case identityGroupEncrypted
         case machineGroupEncrypted
         case snippetGroupEncrypted
@@ -84,7 +108,8 @@ public extension TamioStore {
             backupCorrupt(encryptedData, for: key, reason: "decryption failed")
             return nil
         }
-        guard let objects = try? documentDecoder.decode(T.self, from: decrypted) else {
+        let decoder = PropertyListDecoder()
+        guard let objects = try? decoder.decode(T.self, from: decrypted) else {
             backupCorrupt(encryptedData, for: key, reason: "decoding failed")
             return nil
         }
@@ -107,7 +132,7 @@ public extension TamioStore {
 
     /// Whether changes are being saved. False when the master key could not be
     /// read: the data on disk is left as it is until the key is available again.
-    public static var savesChanges: Bool { !crypto.isEphemeral }
+    static var savesChanges: Bool { !crypto.isEphemeral }
 
     /// Writes of what the store keeps land on the main thread: the debounce
     /// table is main-thread state, and CloudSync's generation counting and
@@ -120,13 +145,13 @@ public extension TamioStore {
         #endif
     }
 
-    func storeEncryptedDefault<T: Codable>(to key: UserDefaultKey, with data: T) {
+    func storeEncryptedDefault(to key: UserDefaultKey, with data: some Codable & Sendable) {
         guard !crypto.isEphemeral else { return }
         storeWritePrecondition()
         onMainThread {
             DeferredStoreWrites.shared.schedule(key) {
-                guard let data = try? documentEncoder.encode(data),
-                      let encrypt = crypto.encrypt(data: data)
+                guard let encoded = try? storeBinaryEncoder.encode(data),
+                      let encrypt = crypto.encrypt(data: encoded)
                 else {
                     debugPrint("TamioStore: failed to encode or encrypt \(key.rawValue); the change is not stored")
                     return
@@ -138,12 +163,13 @@ public extension TamioStore {
         }
     }
 
-    /// Stores everything the debounce is still holding. For when the app
-    /// goes to the background or is about to terminate.
-    func flushPendingWrites() {
+    /// Stores everything the debounce is still holding. Pass `wait: false` when
+    /// resigning active to avoid blocking the UI thread, or `wait: true` on
+    /// termination.
+    func flushPendingWrites(wait: Bool = true) {
         storeWritePrecondition()
         onMainThread {
-            DeferredStoreWrites.shared.flush()
+            DeferredStoreWrites.shared.flush(wait: wait)
         }
     }
 
@@ -170,7 +196,7 @@ public extension TamioStore {
             if machine.remoteAddress == withAddr,
                machine.remotePort == withPort
             {
-                if let withUsername = withUsername {
+                if let withUsername {
                     let identity = machine.associatedIdentity
                         .flatMap(UUID.init(uuidString:))
                         .map { identityGroup[$0] }
@@ -209,9 +235,10 @@ public extension TamioStore {
             return false
         }
 
+        let decoder = PropertyListDecoder()
         func readEncrypted<T: Codable>(from data: Data, _: T) -> T? {
             if let decrypted = aes.decrypt(data: data),
-               let objects = try? documentDecoder.decode(T.self, from: decrypted)
+               let objects = try? decoder.decode(T.self, from: decrypted)
             {
                 return objects
             }

@@ -26,11 +26,9 @@ packages:
   MachineStatusView: { path: ../../Foundation/MachineStatusView }
   SymbolPicker: { path: ../../Foundation/SymbolPicker }
   SPIndicator: { path: ../../Foundation/SPIndicator }
-  StripedTextTable: { path: ../../Foundation/StripedTextTable }
   TamioEditor: { path: ../../Foundation/TamioEditor }
   Keychain: { path: ../../Foundation/Keychain }
   NSRemoteShell: { path: ../../External/NSRemoteShell }
-  CodeMirrorUI: { path: ../../External/CodeMirrorUI }
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -107,12 +105,9 @@ targets:
       - package: MachineStatusView
       - package: SymbolPicker
       - package: SPIndicator
-      - package: StripedTextTable
       - package: TamioEditor
       - package: Keychain
       - package: NSRemoteShell
-      - package: CodeMirrorUI
-        product: CodeEditorUI
   TamioMobileWidgets:
     type: app-extension
     platform: iOS

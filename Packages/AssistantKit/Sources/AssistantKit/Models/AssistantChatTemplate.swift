@@ -85,15 +85,15 @@ public final class AssistantChatTemplateStore {
         builtInTemplates: [AssistantChatTemplate] = AssistantChatTemplate.defaultTemplates,
         defaults: UserDefaults = .standard
     ) {
-        self.storageKey = "\(storageNamespace).chatTemplates.v1"
+        storageKey = "\(storageNamespace).chatTemplates.v1"
         self.defaults = defaults
 
         if let data = defaults.data(forKey: storageKey),
            let decoded = try? JSONDecoder().decode([AssistantChatTemplate].self, from: data)
         {
-            self.templates = decoded
+            templates = decoded
         } else {
-            self.templates = builtInTemplates
+            templates = builtInTemplates
         }
     }
 

@@ -92,7 +92,6 @@
 		ECD3BB0A68E4995B319A09DF /* ServersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD5F05A6A10CA869F43251F4 /* ServersView.swift */; };
 		EFD845C15540585728E718AA /* Earth in Resources */ = {isa = PBXBuildFile; fileRef = 3561BAD202376BDD29D7AFB7 /* Earth */; };
 		F1711314D089AB7A5A4E9E09 /* StatusItem+Loop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73A13CE60279936C7F4C1052 /* StatusItem+Loop.swift */; };
-		F69DECBA0C01DFE1806D7591 /* EarthTextureGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8803C3E0C18A216BFC4F95B3 /* EarthTextureGenerator.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -159,7 +158,6 @@
 		8301519A6DEFB33C9CB3B354 /* ThirdPartyImportSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThirdPartyImportSheet.swift; sourceTree = "<group>"; };
 		85358DC98DB406C6FB6D164E /* MainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
 		864CDE934ED78C564FA994CA /* Mac.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mac.swift; sourceTree = "<group>"; };
-		8803C3E0C18A216BFC4F95B3 /* EarthTextureGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarthTextureGenerator.swift; sourceTree = "<group>"; };
 		89D30D618CFFED4A6386D0E1 /* TamioApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TamioApp.swift; sourceTree = "<group>"; };
 		8D6160F6465AF5B5EFF497B1 /* Bench.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bench.swift; sourceTree = "<group>"; };
 		8E42EF3219DBEC406B179547 /* SymbolPicker */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SymbolPicker; path = ../../Foundation/SymbolPicker; sourceTree = SOURCE_ROOT; };
@@ -473,7 +471,6 @@
 		D9E386D333B8F47C465E5679 /* Home */ = {
 			isa = PBXGroup;
 			children = (
-				8803C3E0C18A216BFC4F95B3 /* EarthTextureGenerator.swift */,
 				FBD56092FDE1263E5DA30638 /* HomeGlobeView.swift */,
 				BC8A879CE7FC833162344A43 /* HomeOverviewDashboard.swift */,
 				FB9E4DDA19C6E86B44842578 /* HomeView.swift */,
@@ -566,7 +563,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					39E45493F8A1C08CE6121F85 = {
 						DevelopmentTeam = NCFNX3LJ83;
@@ -656,7 +653,6 @@
 				1D739D0FC4F886FBF900BB47 /* Bench.swift in Sources */,
 				3ADFC17BCCDEBF396674C9E8 /* Dialogs.swift in Sources */,
 				9F47B627FDC40959A351D89B /* DoubleConfirm.swift in Sources */,
-				F69DECBA0C01DFE1806D7591 /* EarthTextureGenerator.swift in Sources */,
 				E59622AE46CE35816799D66F /* ExternalEditorLauncher.swift in Sources */,
 				CEF40A995067F231A4D0EA2B /* FileTransferPage.swift in Sources */,
 				4E0E07201D15B47A69732148 /* Generic.swift in Sources */,

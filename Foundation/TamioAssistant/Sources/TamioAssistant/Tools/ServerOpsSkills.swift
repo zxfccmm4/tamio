@@ -87,7 +87,6 @@ public nonisolated extension AssistantSkill {
 }
 
 public enum ServerOpsSkillsCatalog {
-
     public static let builtInSkills: [ServerOpsSkill] = [
         ServerOpsSkill(
             id: "fleet-health-check",

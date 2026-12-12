@@ -817,7 +817,7 @@ struct MoreView: View {
         }
     }
 
-    private func groupedCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    private func groupedCard(@ViewBuilder content: () -> some View) -> some View {
         VStack(spacing: 0) {
             content()
         }
@@ -916,12 +916,12 @@ struct MoreView: View {
         .appleZoomSource(id: destination.id, in: zoomNamespace, cornerRadius: 18)
     }
 
-    private func moreCardRow<Icon: View>(
+    private func moreCardRow(
         destination: Destination,
         title: String,
         detail: String?,
         detailTint: Color? = nil,
-        @ViewBuilder icon: () -> Icon
+        @ViewBuilder icon: () -> some View
     ) -> some View {
         Button {
             HapticsPreference.impact()

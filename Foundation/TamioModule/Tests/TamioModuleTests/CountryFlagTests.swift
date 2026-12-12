@@ -103,16 +103,16 @@ final class CountryFlagTests: XCTestCase {
         XCTAssertEqual(RDMachine.countryFlag(in: "CF-Frankfurt"), "🇩🇪")
     }
 
-    func testGeoCatalogResolvesCitiesExtendedCountriesAndPersistedGeoIP() {
+    func testGeoCatalogResolvesCitiesExtendedCountriesAndPersistedGeoIP() throws {
         // Countries beyond the old 34-entry table must not silently fall back to Tokyo.
         let luxembourg = GeoCatalog.coordinates(forCountry: "LU")
         XCTAssertNotNil(luxembourg)
-        XCTAssertEqual(luxembourg!.latitude, 49.61, accuracy: 0.5)
-        XCTAssertEqual(luxembourg!.longitude, 6.13, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(luxembourg?.latitude), 49.61, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(luxembourg?.longitude), 6.13, accuracy: 0.5)
 
         let austria = GeoCatalog.coordinates(forCountry: "AT")
         XCTAssertNotNil(austria)
-        XCTAssertEqual(austria!.latitude, 48.21, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(austria?.latitude), 48.21, accuracy: 0.5)
 
         // City clues inside large countries resolve to the specific city rather than country default.
         let laMachine = RDMachine(remoteAddress: "198.51.100.20", name: "US-LA-01")
@@ -149,7 +149,7 @@ final class CountryFlagTests: XCTestCase {
         XCTAssertEqual(GeoCatalog.location(for: geoMachine)?.latitude ?? 0, 35.68, accuracy: 0.5)
 
         // Local IP machine uses the caller's timezone origin.
-        let shanghaiTZ = TimeZone(identifier: "Asia/Shanghai")!
+        let shanghaiTZ = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
         let localMachine = RDMachine(remoteAddress: "192.168.1.10", name: "MacMini")
         let localLoc = GeoCatalog.location(for: localMachine, timeZone: shanghaiTZ)
         XCTAssertEqual(localLoc?.regionCode, "CN")

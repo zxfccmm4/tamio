@@ -8,14 +8,14 @@
 //
 
 import Foundation
-#if canImport(FoundationModels)
-import FoundationModels
-#endif
 import Observation
-#if os(macOS)
-import Security
-#endif
 import SwiftUI
+#if canImport(FoundationModels)
+    import FoundationModels
+#endif
+#if os(macOS)
+    import Security
+#endif
 
 private final class AvailabilityObserverToken: @unchecked Sendable {
     private let token: any NSObjectProtocol
@@ -108,22 +108,22 @@ public nonisolated enum AppleIntelligenceStatus: Equatable, Sendable {
     /// `FoundationModels` XPC on the main thread; triggers a background refresh when stale.
     public static var current: AppleIntelligenceStatus {
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, iOS 26.0, *) {
-            let snapshot = AppleAvailabilityCache.shared.cachedApple()
-            if let status = snapshot.status {
-                if snapshot.stale {
-                    scheduleBackgroundRefresh()
+            if #available(macOS 26.0, iOS 26.0, *) {
+                let snapshot = AppleAvailabilityCache.shared.cachedApple()
+                if let status = snapshot.status {
+                    if snapshot.stale {
+                        scheduleBackgroundRefresh()
+                    }
+                    return status
                 }
-                return status
+                if Thread.isMainThread {
+                    scheduleBackgroundRefresh()
+                    return .unavailable
+                }
+                let live = queryLive()
+                AppleAvailabilityCache.shared.storeApple(live)
+                return live
             }
-            if Thread.isMainThread {
-                scheduleBackgroundRefresh()
-                return .unavailable
-            }
-            let live = queryLive()
-            AppleAvailabilityCache.shared.storeApple(live)
-            return live
-        }
         #endif
         return .requiresNewerOS
     }
@@ -132,13 +132,13 @@ public nonisolated enum AppleIntelligenceStatus: Equatable, Sendable {
     @discardableResult
     public static func refresh() async -> AppleIntelligenceStatus {
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, iOS 26.0, *) {
-            let live = await Task.detached(priority: .utility) {
-                queryLive()
-            }.value
-            AppleAvailabilityCache.shared.storeApple(live)
-            return live
-        }
+            if #available(macOS 26.0, iOS 26.0, *) {
+                let live = await Task.detached(priority: .utility) {
+                    queryLive()
+                }.value
+                AppleAvailabilityCache.shared.storeApple(live)
+                return live
+            }
         #endif
         return .requiresNewerOS
     }
@@ -156,23 +156,23 @@ public nonisolated enum AppleIntelligenceStatus: Equatable, Sendable {
 
     fileprivate static func queryLive() -> AppleIntelligenceStatus {
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, iOS 26.0, *) {
-            switch SystemLanguageModel.default.availability {
-            case .available:
-                return .available
-            case let .unavailable(reason):
-                switch reason {
-                case .deviceNotEligible:
-                    return .deviceNotEligible
-                case .appleIntelligenceNotEnabled:
-                    return .notEnabled
-                case .modelNotReady:
-                    return .modelNotReady
-                @unknown default:
-                    return .unavailable
+            if #available(macOS 26.0, iOS 26.0, *) {
+                switch SystemLanguageModel.default.availability {
+                case .available:
+                    return .available
+                case let .unavailable(reason):
+                    switch reason {
+                    case .deviceNotEligible:
+                        return .deviceNotEligible
+                    case .appleIntelligenceNotEnabled:
+                        return .notEnabled
+                    case .modelNotReady:
+                        return .modelNotReady
+                    @unknown default:
+                        return .unavailable
+                    }
                 }
             }
-        }
         #endif
         return .requiresNewerOS
     }
@@ -180,21 +180,21 @@ public nonisolated enum AppleIntelligenceStatus: Equatable, Sendable {
     public var localizedDescription: String {
         switch self {
         case .available:
-            return String(localized: "Runs on device with no API key required.", bundle: .module)
+            String(localized: "Runs on device with no API key required.", bundle: .module)
         case .requiresNewerOS:
             #if os(macOS)
-            return String(localized: "Requires macOS 26 or later. Configure a remote AI provider instead.", bundle: .module)
+                String(localized: "Requires macOS 26 or later. Configure a remote AI provider instead.", bundle: .module)
             #else
-            return String(localized: "Requires iOS 26 or later. Configure a remote AI provider instead.", bundle: .module)
+                String(localized: "Requires iOS 26 or later. Configure a remote AI provider instead.", bundle: .module)
             #endif
         case .deviceNotEligible:
-            return String(localized: "This device does not support Apple Intelligence. Configure a remote AI provider instead.", bundle: .module)
+            String(localized: "This device does not support Apple Intelligence. Configure a remote AI provider instead.", bundle: .module)
         case .notEnabled:
-            return String(localized: "Enable Apple Intelligence in Settings, or configure a remote AI provider.", bundle: .module)
+            String(localized: "Enable Apple Intelligence in Settings, or configure a remote AI provider.", bundle: .module)
         case .modelNotReady:
-            return String(localized: "Apple Intelligence model is downloading. You can also configure a remote AI provider.", bundle: .module)
+            String(localized: "Apple Intelligence model is downloading. You can also configure a remote AI provider.", bundle: .module)
         case .unavailable:
-            return String(localized: "Apple Intelligence is currently unavailable. Configure a remote AI provider instead.", bundle: .module)
+            String(localized: "Apple Intelligence is currently unavailable. Configure a remote AI provider instead.", bundle: .module)
         }
     }
 }
@@ -206,41 +206,41 @@ nonisolated enum PrivateCloudComputeEntitlement {
 
     static let isGranted: Bool = {
         #if targetEnvironment(simulator)
-        return false
+            return false
         #elseif os(macOS)
-        // FoundationModels checks the running process's code-signature entitlement
-        // and traps with fatalError when absent. On macOS, inspect SecTask first so
-        // signed apps succeed regardless of whether `embedded.provisionprofile` sits
-        // in `Contents/` rather than `Contents/Resources/`.
-        if let task = SecTaskCreateFromSelf(nil) {
-            var error: Unmanaged<CFError>?
-            let value = SecTaskCopyValueForEntitlement(task, key as CFString, &error)
-            if let boolValue = value as? Bool {
-                return boolValue
+            // FoundationModels checks the running process's code-signature entitlement
+            // and traps with fatalError when absent. On macOS, inspect SecTask first so
+            // signed apps succeed regardless of whether `embedded.provisionprofile` sits
+            // in `Contents/` rather than `Contents/Resources/`.
+            if let task = SecTaskCreateFromSelf(nil) {
+                var error: Unmanaged<CFError>?
+                let value = SecTaskCopyValueForEntitlement(task, key as CFString, &error)
+                if let boolValue = value as? Bool {
+                    return boolValue
+                }
+                if let cfError = error?.takeRetainedValue() {
+                    _ = cfError
+                } else {
+                    return false
+                }
             }
-            if let cfError = error?.takeRetainedValue() {
-                _ = cfError
-            } else {
-                return false
-            }
-        }
-        return profileGrantsEntitlement(in: .main)
+            return profileGrantsEntitlement(in: .main)
         #else
-        return profileGrantsEntitlement(in: .main)
+            return profileGrantsEntitlement(in: .main)
         #endif
     }()
 
     static func embeddedProfileURL(in bundle: Bundle) -> URL? {
         #if os(macOS)
-        let contentsProfile = bundle.bundleURL
-            .appendingPathComponent("Contents", isDirectory: true)
-            .appendingPathComponent("embedded.provisionprofile")
-        if FileManager.default.fileExists(atPath: contentsProfile.path) {
-            return contentsProfile
-        }
-        return bundle.url(forResource: "embedded", withExtension: "provisionprofile")
+            let contentsProfile = bundle.bundleURL
+                .appendingPathComponent("Contents", isDirectory: true)
+                .appendingPathComponent("embedded.provisionprofile")
+            if FileManager.default.fileExists(atPath: contentsProfile.path) {
+                return contentsProfile
+            }
+            return bundle.url(forResource: "embedded", withExtension: "provisionprofile")
         #else
-        return bundle.url(forResource: "embedded", withExtension: "mobileprovision")
+            return bundle.url(forResource: "embedded", withExtension: "mobileprovision")
         #endif
     }
 
@@ -282,22 +282,22 @@ public nonisolated enum ApplePrivateCloudComputeStatus: Equatable, Sendable {
 
     public static var current: ApplePrivateCloudComputeStatus {
         #if canImport(FoundationModels) && compiler(>=6.4)
-        if #available(macOS 27.0, iOS 27.0, *) {
-            let snapshot = AppleAvailabilityCache.shared.cachedPCC()
-            if let status = snapshot.status {
-                if snapshot.stale {
-                    scheduleBackgroundRefresh()
+            if #available(macOS 27.0, iOS 27.0, *) {
+                let snapshot = AppleAvailabilityCache.shared.cachedPCC()
+                if let status = snapshot.status {
+                    if snapshot.stale {
+                        scheduleBackgroundRefresh()
+                    }
+                    return status
                 }
-                return status
+                if Thread.isMainThread {
+                    scheduleBackgroundRefresh()
+                    return .unavailable
+                }
+                let live = queryLive()
+                AppleAvailabilityCache.shared.storePCC(live)
+                return live
             }
-            if Thread.isMainThread {
-                scheduleBackgroundRefresh()
-                return .unavailable
-            }
-            let live = queryLive()
-            AppleAvailabilityCache.shared.storePCC(live)
-            return live
-        }
         #endif
         return .requiresNewerOS
     }
@@ -305,13 +305,13 @@ public nonisolated enum ApplePrivateCloudComputeStatus: Equatable, Sendable {
     @discardableResult
     public static func refresh() async -> ApplePrivateCloudComputeStatus {
         #if canImport(FoundationModels) && compiler(>=6.4)
-        if #available(macOS 27.0, iOS 27.0, *) {
-            let live = await Task.detached(priority: .utility) {
-                queryLive()
-            }.value
-            AppleAvailabilityCache.shared.storePCC(live)
-            return live
-        }
+            if #available(macOS 27.0, iOS 27.0, *) {
+                let live = await Task.detached(priority: .utility) {
+                    queryLive()
+                }.value
+                AppleAvailabilityCache.shared.storePCC(live)
+                return live
+            }
         #endif
         return .requiresNewerOS
     }
@@ -329,27 +329,27 @@ public nonisolated enum ApplePrivateCloudComputeStatus: Equatable, Sendable {
 
     fileprivate static func queryLive() -> ApplePrivateCloudComputeStatus {
         #if canImport(FoundationModels) && compiler(>=6.4)
-        if #available(macOS 27.0, iOS 27.0, *) {
-            guard PrivateCloudComputeEntitlement.isGranted else {
-                return .missingEntitlement
-            }
-            switch PrivateCloudComputeLanguageModel().availability {
-            case .available:
-                return .available
-            case let .unavailable(reason):
-                switch reason {
-                case .deviceNotEligible:
-                    return .deviceNotEligible
-                case .systemNotReady:
-                    if SystemLanguageModel.default.availability == .unavailable(.appleIntelligenceNotEnabled) {
-                        return .appleIntelligenceNotEnabled
+            if #available(macOS 27.0, iOS 27.0, *) {
+                guard PrivateCloudComputeEntitlement.isGranted else {
+                    return .missingEntitlement
+                }
+                switch PrivateCloudComputeLanguageModel().availability {
+                case .available:
+                    return .available
+                case let .unavailable(reason):
+                    switch reason {
+                    case .deviceNotEligible:
+                        return .deviceNotEligible
+                    case .systemNotReady:
+                        if SystemLanguageModel.default.availability == .unavailable(.appleIntelligenceNotEnabled) {
+                            return .appleIntelligenceNotEnabled
+                        }
+                        return .systemNotReady
+                    @unknown default:
+                        return .unavailable
                     }
-                    return .systemNotReady
-                @unknown default:
-                    return .unavailable
                 }
             }
-        }
         #endif
         return .requiresNewerOS
     }
@@ -357,32 +357,32 @@ public nonisolated enum ApplePrivateCloudComputeStatus: Equatable, Sendable {
     public var isEligibleHardwareAndOS: Bool {
         switch self {
         case .requiresNewerOS, .deviceNotEligible, .missingEntitlement:
-            return false
+            false
         default:
-            return true
+            true
         }
     }
 
     public var localizedDescription: String {
         switch self {
         case .available:
-            return String(localized: "Runs on Apple's Private Cloud Compute with end-to-end privacy and no API key required.", bundle: .module)
+            String(localized: "Runs on Apple's Private Cloud Compute with end-to-end privacy and no API key required.", bundle: .module)
         case .missingEntitlement:
-            return String(localized: "This build is signed without Apple's managed Private Cloud Compute entitlement.", bundle: .module)
+            String(localized: "This build is signed without Apple's managed Private Cloud Compute entitlement.", bundle: .module)
         case .requiresNewerOS:
             #if os(macOS)
-            return String(localized: "Requires macOS 27 or later with Private Cloud Compute entitlement.", bundle: .module)
+                String(localized: "Requires macOS 27 or later with Private Cloud Compute entitlement.", bundle: .module)
             #else
-            return String(localized: "Requires iOS 27 or later with Private Cloud Compute entitlement.", bundle: .module)
+                String(localized: "Requires iOS 27 or later with Private Cloud Compute entitlement.", bundle: .module)
             #endif
         case .deviceNotEligible:
-            return String(localized: "This device does not support Apple Intelligence Private Cloud Compute.", bundle: .module)
+            String(localized: "This device does not support Apple Intelligence Private Cloud Compute.", bundle: .module)
         case .appleIntelligenceNotEnabled:
-            return String(localized: "Turn on Apple Intelligence in System Settings to use Private Cloud Compute.", bundle: .module)
+            String(localized: "Turn on Apple Intelligence in System Settings to use Private Cloud Compute.", bundle: .module)
         case .systemNotReady:
-            return String(localized: "Private Cloud Compute is not ready yet. Check your network, iCloud sign-in, or app entitlement.", bundle: .module)
+            String(localized: "Private Cloud Compute is not ready yet. Check your network, iCloud sign-in, or app entitlement.", bundle: .module)
         case .unavailable:
-            return String(localized: "Apple Intelligence Private Cloud Compute is currently unavailable.", bundle: .module)
+            String(localized: "Apple Intelligence Private Cloud Compute is currently unavailable.", bundle: .module)
         }
     }
 }
@@ -498,9 +498,9 @@ public nonisolated enum AIProviderKind: String, Codable, CaseIterable, Identifia
     public var wireFormat: AIWireFormat {
         switch self {
         case .anthropic, .anthropicCompatible:
-            return .anthropicMessages
+            .anthropicMessages
         case .openAI, .gemini, .deepSeek, .openRouter, .magpie, .xAI, .ollama, .openAICompatible:
-            return .openAIChatCompletions
+            .openAIChatCompletions
         }
     }
 
@@ -603,6 +603,30 @@ public nonisolated struct AssistantModelCapabilities: OptionSet, Codable, Hashab
         }
     }
 
+    private static let explicitNonVisualTokens: [String] = [
+        "deepseek-reasoner", "deepseek-r1", "deepseek-chat", "deepseek-v3", "deepseek-v2",
+        "o1-mini", "o3-mini", "codellama", "codegemma", "starcoder",
+        "qwen2.5-coder", "qwen-coder", "text-embedding", "whisper",
+    ]
+    private static let explicitVisualTokens: [String] = [
+        "vision", "-vl", "vl-", "gpt-4o", "gpt-4.1", "gpt-5", "gpt-4-turbo",
+        "o1", "o3", "o4", "claude-3", "claude-4", "claude-sonnet", "claude-opus", "claude-haiku",
+        "gemini", "grok-2-vision", "grok-3", "grok-4", "llava", "pixtral", "minicpm-v",
+        "gemma-3", "gemma3", "llama-3.2-11b", "llama-3.2-90b", "llama-4", "molmo", "internvl",
+    ]
+    private static let reasoningTokens: [String] = [
+        "reasoner", "-r1", "o1", "o3", "o4", "gpt-5", "thinking", "qwq", "kimi-k2",
+        "claude-3-7", "claude-sonnet-4", "claude-opus-4", "gemini-2.5", "gemini-3",
+    ]
+    private static let preservedThinkingTokens: [String] = [
+        "kimi-k2", "kimi-thinking", "deepseek-reasoner", "deepseek-v3.2",
+    ]
+    private static let auditoryTokens: [String] = [
+        "gpt-4o-audio", "gpt-4o-mini-audio", "gpt-audio",
+        "gemini-2.0", "gemini-2.5", "gemini-3",
+        "qwen2-audio", "qwen-omni", "qwen2.5-omni", "ultravox", "voxtral",
+    ]
+
     public static func inferred(
         modelID: String,
         providerKind: AIProviderKind? = nil
@@ -610,23 +634,9 @@ public nonisolated struct AssistantModelCapabilities: OptionSet, Codable, Hashab
         let lower = modelID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         var caps: AssistantModelCapabilities = [.tools]
 
-        let explicitNonVisualTokens = [
-            "deepseek-reasoner", "deepseek-r1", "deepseek-chat", "deepseek-v3", "deepseek-v2",
-            "o1-mini", "o3-mini", "codellama", "codegemma", "starcoder",
-            "qwen2.5-coder", "qwen-coder", "text-embedding", "whisper",
-        ]
-        let explicitVisualTokens = [
-            "vision", "-vl", "vl-", "gpt-4o", "gpt-4.1", "gpt-5", "gpt-4-turbo",
-            "o1", "o3", "o4", "claude-3", "claude-4", "claude-sonnet", "claude-opus", "claude-haiku",
-            "gemini", "grok-2-vision", "grok-3", "grok-4", "llava", "pixtral", "minicpm-v",
-            "gemma-3", "gemma3", "llama-3.2-11b", "llama-3.2-90b", "llama-4", "molmo", "internvl",
-        ]
-
         let matchesNonVisual = explicitNonVisualTokens.contains { lower.contains($0) }
-        let matchesVisual = explicitVisualTokens.contains { lower.contains($0) }
-
         if !matchesNonVisual {
-            if matchesVisual {
+            if explicitVisualTokens.contains(where: { lower.contains($0) }) {
                 caps.insert(.visual)
             } else if let providerKind {
                 switch providerKind {
@@ -638,15 +648,15 @@ public nonisolated struct AssistantModelCapabilities: OptionSet, Codable, Hashab
             }
         }
 
-        let reasoningTokens = [
-            "reasoner", "-r1", "o1", "o3", "o4", "gpt-5", "thinking", "qwq", "kimi-k2",
-            "claude-3-7", "claude-sonnet-4", "claude-opus-4", "gemini-2.5", "gemini-3",
-        ]
         if reasoningTokens.contains(where: { lower.contains($0) }) {
             caps.insert(.reasoning)
         }
 
-        let baseName = lower.split(separator: "/").last.map(String.init) ?? lower
+        let baseName: Substring = if let slash = lower.lastIndex(of: "/") {
+            lower[lower.index(after: slash)...]
+        } else {
+            lower[...]
+        }
         let isOpenAIReasoningOrGPT5 = baseName == "o1" || baseName.hasPrefix("o1-")
             || baseName == "o3" || baseName.hasPrefix("o3-")
             || baseName == "o4" || baseName.hasPrefix("o4-")
@@ -655,16 +665,10 @@ public nonisolated struct AssistantModelCapabilities: OptionSet, Codable, Hashab
             caps.insert(.developerRole)
         }
 
-        let preservedThinkingTokens = ["kimi-k2", "kimi-thinking", "deepseek-reasoner", "deepseek-v3.2"]
         if preservedThinkingTokens.contains(where: { lower.contains($0) }) {
             caps.insert(.preservedThinking)
         }
 
-        let auditoryTokens = [
-            "gpt-4o-audio", "gpt-4o-mini-audio", "gpt-audio",
-            "gemini-2.0", "gemini-2.5", "gemini-3",
-            "qwen2-audio", "qwen-omni", "qwen2.5-omni", "ultravox", "voxtral",
-        ]
         if auditoryTokens.contains(where: { lower.contains($0) }) {
             caps.insert(.auditory)
         }
@@ -773,25 +777,25 @@ public nonisolated struct AIProviderConfig: Identifiable, Codable, Hashable, Sen
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let kind = try c.decode(AIProviderKind.self, forKey: .kind)
-        self.id = try c.decode(String.self, forKey: .id)
-        self.name = try c.decode(String.self, forKey: .name)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
         self.kind = kind
-        self.baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? kind.defaultBaseURL
-        self.appendV1Suffix = try c.decodeIfPresent(Bool.self, forKey: .appendV1Suffix) ?? kind.defaultAppendV1Suffix
-        self.model = try c.decodeIfPresent(String.self, forKey: .model) ?? kind.defaultModel
-        self.availableModels = try c.decodeIfPresent([String].self, forKey: .availableModels) ?? kind.recommendedModels
-        self.pinnedModels = try c.decodeIfPresent([String].self, forKey: .pinnedModels) ?? []
-        self.customUserAgent = try c.decodeIfPresent(String.self, forKey: .customUserAgent)
-        self.customIcon = try c.decodeIfPresent(AIProviderCustomIcon.self, forKey: .customIcon)
-        self.wireFormatOverride = try c.decodeIfPresent(AIWireFormat.self, forKey: .wireFormatOverride)
-        self.customHeaders = try c.decodeIfPresent([String: String].self, forKey: .customHeaders) ?? [:]
-        self.additionalBodyFields = try c.decodeIfPresent([String: AssistantJSONValue].self, forKey: .additionalBodyFields) ?? [:]
-        self.capabilitiesOverride = try c.decodeIfPresent(AssistantModelCapabilities.self, forKey: .capabilitiesOverride)
-        self.temperature = try c.decodeIfPresent(Double.self, forKey: .temperature)
-        self.maxOutputTokens = try c.decodeIfPresent(Int.self, forKey: .maxOutputTokens)
-        self.customBackendID = try c.decodeIfPresent(String.self, forKey: .customBackendID)
-        self.isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
-        self.createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? kind.defaultBaseURL
+        appendV1Suffix = try c.decodeIfPresent(Bool.self, forKey: .appendV1Suffix) ?? kind.defaultAppendV1Suffix
+        model = try c.decodeIfPresent(String.self, forKey: .model) ?? kind.defaultModel
+        availableModels = try c.decodeIfPresent([String].self, forKey: .availableModels) ?? kind.recommendedModels
+        pinnedModels = try c.decodeIfPresent([String].self, forKey: .pinnedModels) ?? []
+        customUserAgent = try c.decodeIfPresent(String.self, forKey: .customUserAgent)
+        customIcon = try c.decodeIfPresent(AIProviderCustomIcon.self, forKey: .customIcon)
+        wireFormatOverride = try c.decodeIfPresent(AIWireFormat.self, forKey: .wireFormatOverride)
+        customHeaders = try c.decodeIfPresent([String: String].self, forKey: .customHeaders) ?? [:]
+        additionalBodyFields = try c.decodeIfPresent([String: AssistantJSONValue].self, forKey: .additionalBodyFields) ?? [:]
+        capabilitiesOverride = try c.decodeIfPresent(AssistantModelCapabilities.self, forKey: .capabilitiesOverride)
+        temperature = try c.decodeIfPresent(Double.self, forKey: .temperature)
+        maxOutputTokens = try c.decodeIfPresent(Int.self, forKey: .maxOutputTokens)
+        customBackendID = try c.decodeIfPresent(String.self, forKey: .customBackendID)
+        isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
     }
 
     public var resolvedWireFormat: AIWireFormat {
@@ -909,21 +913,22 @@ public final class AIProviderStore {
         session: URLSession = .shared
     ) {
         let kcService = keychainService ?? "\(storageNamespace).apikeys"
-        self.providersStorageKey = "\(storageNamespace).providers.v1"
-        self.activeSelectionStorageKey = "\(storageNamespace).activeSelection.v1"
-        self.pccEnabledStorageKey = "\(storageNamespace).pccEnabled.v1"
-        self.credentialHintsStorageKey = "\(storageNamespace).credentialHints.v1"
+        providersStorageKey = "\(storageNamespace).providers.v1"
+        activeSelectionStorageKey = "\(storageNamespace).activeSelection.v1"
+        pccEnabledStorageKey = "\(storageNamespace).pccEnabled.v1"
+        credentialHintsStorageKey = "\(storageNamespace).credentialHints.v1"
         self.keychainService = kcService
         self.defaults = defaults
-        self.keychain = AssistantKeychain(service: kcService)
+        keychain = AssistantKeychain(service: kcService)
         self.session = session
-        self.keychainQueue = DispatchQueue(label: "\(storageNamespace).keychain", qos: .userInitiated)
+        keychainQueue = DispatchQueue(label: "\(storageNamespace).keychain", qos: .userInitiated)
 
         if let storedPCC = defaults.object(forKey: pccEnabledStorageKey) as? Bool {
-            self.privateCloudComputeEnabled = storedPCC
+            privateCloudComputeEnabled = storedPCC
         }
-        self.appleIntelligenceStatus = AppleIntelligenceStatus.current
-        self.privateCloudComputeStatus = ApplePrivateCloudComputeStatus.current
+        // Read cached availability without spawning redundant duplicate probes — `refreshAppleIntelligenceAvailability()` below refreshes both once.
+        appleIntelligenceStatus = AppleAvailabilityCache.shared.cachedApple().status ?? .unavailable
+        privateCloudComputeStatus = AppleAvailabilityCache.shared.cachedPCC().status ?? .unavailable
         loadFromDisk()
         preloadCredentials(for: providers.map(\.id))
 
@@ -1015,22 +1020,22 @@ public final class AIProviderStore {
     public func activeDisplayName(appleIntelligenceAvailable: Bool) -> String {
         switch effectiveSelection(appleIntelligenceAvailable: appleIntelligenceAvailable) {
         case .appleIntelligence:
-            return String(localized: "Apple Intelligence", bundle: .module)
+            String(localized: "Apple Intelligence", bundle: .module)
         case .applePrivateCloudCompute:
-            return String(localized: "Apple Intelligence (PCC)", bundle: .module)
+            String(localized: "Apple Intelligence (PCC)", bundle: .module)
         case let .custom(id):
-            return provider(id: id)?.name ?? String(localized: "Custom AI", bundle: .module)
+            provider(id: id)?.name ?? String(localized: "Custom AI", bundle: .module)
         }
     }
 
     public func activeModelSummary(appleIntelligenceAvailable: Bool) -> String {
         switch effectiveSelection(appleIntelligenceAvailable: appleIntelligenceAvailable) {
         case .appleIntelligence:
-            return String(localized: "On-Device", bundle: .module)
+            String(localized: "On-Device", bundle: .module)
         case .applePrivateCloudCompute:
-            return String(localized: "Private Cloud Compute", bundle: .module)
+            String(localized: "Private Cloud Compute", bundle: .module)
         case let .custom(id):
-            return provider(id: id)?.model ?? ""
+            provider(id: id)?.model ?? ""
         }
     }
 
@@ -1069,7 +1074,7 @@ public final class AIProviderStore {
     /// Pure in-memory check safe to call during SwiftUI `body` evaluation.
     public func hasCredential(for config: AIProviderConfig) -> Bool {
         if config.customBackendID != nil || !config.kind.requiresAPIKey { return true }
-        if !loadedCredentialIDs.contains(config.id) && !loadingCredentialIDs.contains(config.id) {
+        if !loadedCredentialIDs.contains(config.id), !loadingCredentialIDs.contains(config.id) {
             preloadCredentials(for: [config.id])
         }
         return credentialProviderIDs.contains(config.id)
@@ -1092,30 +1097,30 @@ public final class AIProviderStore {
                 guard let self else { return }
                 var changed = false
                 for (id, key) in loaded {
-                    self.loadingCredentialIDs.remove(id)
-                    if self.loadedCredentialIDs.contains(id) { continue }
-                    self.loadedCredentialIDs.insert(id)
-                    self.apiKeyCache[id] = key
+                    loadingCredentialIDs.remove(id)
+                    guard providers.contains(where: { $0.id == id }) else { continue }
+                    if loadedCredentialIDs.contains(id) { continue }
+                    loadedCredentialIDs.insert(id)
+                    apiKeyCache[id] = key
                     let present = key != nil
                     if present {
-                        if self.credentialProviderIDs.insert(id).inserted { changed = true }
+                        if credentialProviderIDs.insert(id).inserted { changed = true }
                     } else {
-                        if self.credentialProviderIDs.remove(id) != nil { changed = true }
+                        if credentialProviderIDs.remove(id) != nil { changed = true }
                     }
                 }
-                if changed || self.defaults.object(forKey: self.credentialHintsStorageKey) == nil {
-                    self.persistCredentialHints()
+                if changed || defaults.object(forKey: credentialHintsStorageKey) == nil {
+                    persistCredentialHints()
                 }
             }
         }
     }
 
     private func syncCredentialPresence(for providerId: String, hasKey: Bool) {
-        let changed: Bool
-        if hasKey {
-            changed = credentialProviderIDs.insert(providerId).inserted
+        let changed: Bool = if hasKey {
+            credentialProviderIDs.insert(providerId).inserted
         } else {
-            changed = credentialProviderIDs.remove(providerId) != nil
+            credentialProviderIDs.remove(providerId) != nil
         }
         if changed {
             persistCredentialHints()
@@ -1298,11 +1303,10 @@ public final class AIProviderStore {
     }
 
     public func fetchModels(for config: AIProviderConfig, apiKeyOverride: String? = nil) async throws -> [String] {
-        let fetchedKey: String?
-        if let apiKeyOverride {
-            fetchedKey = apiKeyOverride
+        let fetchedKey: String? = if let apiKeyOverride {
+            apiKeyOverride
         } else {
-            fetchedKey = await apiKeyAsync(for: config.id)
+            await apiKeyAsync(for: config.id)
         }
         let effectiveKey = fetchedKey?.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -1338,11 +1342,10 @@ public final class AIProviderStore {
 
     public func testConnection(for config: AIProviderConfig, apiKeyOverride: String? = nil) async -> AIProviderTestResult {
         let start = ContinuousClock.now
-        let fetchedKey: String?
-        if let apiKeyOverride {
-            fetchedKey = apiKeyOverride
+        let fetchedKey: String? = if let apiKeyOverride {
+            apiKeyOverride
         } else {
-            fetchedKey = await apiKeyAsync(for: config.id)
+            await apiKeyAsync(for: config.id)
         }
         let effectiveKey = fetchedKey?.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -1363,7 +1366,7 @@ public final class AIProviderStore {
                 : String(localized: "Connected · \(models.count) models available", bundle: .module)
             return AIProviderTestResult(succeeded: true, latencyMs: ms, message: msg, discoveredModels: models)
         } catch {
-            if config.kind.wireFormat == .anthropicMessages {
+            if config.resolvedWireFormat == .anthropicMessages {
                 do {
                     try await pingAnthropicEndpoint(config: config, apiKey: effectiveKey)
                     let ms = elapsedMilliseconds(since: start)

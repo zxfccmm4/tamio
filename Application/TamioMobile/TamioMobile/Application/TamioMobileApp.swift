@@ -5,7 +5,6 @@
 //  Created by Lakr Aream on 2022/3/2.
 //
 
-import CodeEditorUI
 import MachineStatusView
 import SPIndicator
 import SwiftUI
@@ -34,8 +33,6 @@ struct TamioMobileApp: App {
         _ = LogRedirect.shared
         _ = TamioStore.shared
         CloudSync.shared.preferences = SyncedSettings.all
-        CloudSync.shared.start()
-        LiveStatusCenter.shared.start()
         AssistantPlatformHooks.shared.onExecutingSessionsChanged = { _ in
             BackgroundGraceController.noteSessionsChanged()
             SessionActivityController.shared.sync()
@@ -56,9 +53,16 @@ struct TamioMobileApp: App {
         }
         AssistantAgentBridge.shared.install()
         PortForwardBackend.shared.reportProblem = { UIBridge.presentError(with: $0) }
-        NetworkPathWatcher.shared.start()
         BackgroundGraceController.install()
-        MobileUpdateCenter.shared.start()
+
+        // Defer network, iCloud, telemetry, and update checks until after
+        // the initial UI frame mounts.
+        DispatchQueue.main.async {
+            CloudSync.shared.start()
+            LiveStatusCenter.shared.start()
+            NetworkPathWatcher.shared.start()
+            MobileUpdateCenter.shared.start()
+        }
 
         #if DEBUG
             Self.addPreviewServer()

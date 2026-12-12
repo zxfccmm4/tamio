@@ -1,9 +1,9 @@
 import GhosttyTerminal
+@testable import TamioTerminal
 import XCTest
 #if canImport(UIKit)
     import UIKit
 #endif
-@testable import TamioTerminal
 
 final class NativeTerminalTests: XCTestCase {
     @MainActor
@@ -144,7 +144,7 @@ final class NativeTerminalTests: XCTestCase {
         XCTAssertTrue(terminal.session.backend.readViewportText()?.contains("before attach") == true)
 
         // Push the original banner into scrollback before transferring the view.
-        terminal.write((0..<100).map { "history \($0)\r\n" }.joined())
+        terminal.write((0 ..< 100).map { "history \($0)\r\n" }.joined())
         XCTAssertTrue(terminal.session.backend.waitForPendingOutput())
 
         let secondWindow = TestHost(size: CGSize(width: 900, height: 600))
@@ -172,11 +172,11 @@ final class NativeTerminalTests: XCTestCase {
         }
         try await Task.sleep(for: .milliseconds(100))
         owner.session!.output.write(Data("live teardown surface".utf8))
-        XCTAssertTrue(owner.session!.backend.waitForPendingOutput())
-        XCTAssertTrue(owner.session!.backend.readViewportText()?.contains("live teardown surface") == true)
+        XCTAssertTrue(try XCTUnwrap(owner.session?.backend.waitForPendingOutput()))
+        XCTAssertTrue(owner.session?.backend.readViewportText()?.contains("live teardown surface") == true)
         window.close()
         await Task.detached { owner.releaseSession() }.value
-        for _ in 0..<50 where native != nil {
+        for _ in 0 ..< 50 where native != nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertNil(native, "Detached native surface must be released, without a worker-thread teardown trap")

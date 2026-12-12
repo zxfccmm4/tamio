@@ -130,7 +130,7 @@ final class MacTerminalAIFloatingController: NSObject, ObservableObject, NSWindo
         dockBackHandler = nil
     }
 
-    private func installContent<V: View>(_ view: V, in target: NSPanel) {
+    private func installContent(_ view: some View, in target: NSPanel) {
         let contentSize = target.contentRect(forFrameRect: target.frame).size
         let container = NSView(frame: NSRect(origin: .zero, size: contentSize))
         container.autoresizingMask = [.width, .height]
@@ -177,9 +177,9 @@ struct MacTerminalAIPanel: View {
     var presentation: Presentation = .docked
     var isExpanded: Bool = false
     var availableWidth: CGFloat = defaultWidth
-    var onToggleExpand: (() -> Void)? = nil
-    var onPopOut: (() -> Void)? = nil
-    var onDockBack: (() -> Void)? = nil
+    var onToggleExpand: (() -> Void)?
+    var onPopOut: (() -> Void)?
+    var onDockBack: (() -> Void)?
     let close: () -> Void
 
     @State private var assistant = ServerAssistant.shared
@@ -590,15 +590,14 @@ struct MacTerminalAIPanel: View {
         let transcript = await Task.detached(priority: .userInitiated) {
             termInterface.readTranscript().trimmingCharacters(in: .whitespacesAndNewlines)
         }.value
-        let screen: String
-        if !transcript.isEmpty {
-            screen = transcript
+        let screen: String = if !transcript.isEmpty {
+            transcript
         } else {
-            screen = (termInterface.readViewportText() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            (termInterface.readViewportText() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         }
         guard !screen.isEmpty else { return nil }
         return await Task.detached(priority: .userInitiated) {
-            let tail = String(screen.suffix(24_000))
+            let tail = String(screen.suffix(24000))
             let redacted = SecretRedactor.redactIfEnabled(tail)
             let lineCount = redacted.text.components(separatedBy: .newlines).count
             let subtitle = redacted.didRedact
@@ -681,11 +680,11 @@ private struct MacLiveSSHOperationStripHost: View {
         let activeOp = session.approvalGate.hasPendingRequest ? nil : session.activeSSHOperation
         Group {
             if let op = activeOp {
-                let stripBackground: Color = Color.accentColor.opacity(0.08)
+                let stripBackground = Color.accentColor.opacity(0.08)
                 VStack(spacing: 0) {
                     HStack(alignment: .top, spacing: 8) {
                         ZStack {
-                            if !reduceMotion && scenePhase == .active {
+                            if !reduceMotion, scenePhase == .active {
                                 Circle()
                                     .fill(Color.accentColor.opacity(0.28))
                                     .frame(width: 14, height: 14)
@@ -749,7 +748,7 @@ struct MacPanelResizeHandle: View {
     let minWidth: CGFloat
     let maxWidth: CGFloat
     let defaultWidth: CGFloat
-    var onDragBegan: (() -> Void)? = nil
+    var onDragBegan: (() -> Void)?
 
     @State private var isHovered = false
     @State private var isDragging = false
@@ -758,10 +757,10 @@ struct MacPanelResizeHandle: View {
 
     private func syncCursor() {
         let shouldShow = isHovered || isDragging
-        if shouldShow && !cursorPushed {
+        if shouldShow, !cursorPushed {
             NSCursor.resizeLeftRight.push()
             cursorPushed = true
-        } else if !shouldShow && cursorPushed {
+        } else if !shouldShow, cursorPushed {
             NSCursor.pop()
             cursorPushed = false
         }

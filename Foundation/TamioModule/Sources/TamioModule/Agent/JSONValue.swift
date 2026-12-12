@@ -22,7 +22,7 @@ public enum JSONValue: Codable, Equatable, Sendable {
         else if let value = try? container.decode(Double.self) { self = .number(value) }
         else if let value = try? container.decode(String.self) { self = .string(value) }
         else if let value = try? container.decode([JSONValue].self) { self = .array(value) }
-        else { self = .object(try container.decode([String: JSONValue].self)) }
+        else { self = try .object(container.decode([String: JSONValue].self)) }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -45,17 +45,17 @@ public enum JSONValue: Codable, Equatable, Sendable {
 
     public var string: String? {
         switch self {
-        case let .string(value): return value
-        case let .number(value): return value.rounded() == value ? String(Int64(value)) : String(value)
-        default: return nil
+        case let .string(value): value
+        case let .number(value): value.rounded() == value ? String(Int64(value)) : String(value)
+        default: nil
         }
     }
 
     public var int: Int? {
         switch self {
-        case let .number(value): return Int(value)
-        case let .string(value): return Int(value)
-        default: return nil
+        case let .number(value): Int(value)
+        case let .string(value): Int(value)
+        default: nil
         }
     }
 
@@ -76,7 +76,7 @@ public enum JSONValue: Codable, Equatable, Sendable {
     }
 
     /// Any Encodable value, as JSON.
-    public static func from<T: Encodable>(_ value: T) -> JSONValue {
+    public static func from(_ value: some Encodable) -> JSONValue {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(value),

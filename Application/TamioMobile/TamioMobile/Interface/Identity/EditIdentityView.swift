@@ -266,7 +266,7 @@ struct EditIdentityView: View {
 
     // MARK: - Sections
 
-    @ViewBuilder private var agentSection: some View {
+    private var agentSection: some View {
         Section {
             HelpText("This identity uses an SSH agent on macOS. iOS cannot connect to external SSH agents; its configuration is kept intact so Mac sync continues working.")
             if !draft.agentSocket.isEmpty {
@@ -295,7 +295,7 @@ struct EditIdentityView: View {
         }
     }
 
-    @ViewBuilder private var passwordSection: some View {
+    private var passwordSection: some View {
         Section {
             secretFieldRow(placeholder: "Password", text: $draft.password, protectWithBiometrics: !isNew)
         } header: {
@@ -397,7 +397,6 @@ struct EditIdentityView: View {
         }
     }
 
-    @ViewBuilder
     private func secretFieldRow(placeholder: LocalizedStringKey, text: Binding<String>, protectWithBiometrics: Bool) -> some View {
         HStack(spacing: RX.Space.s2) {
             Group {

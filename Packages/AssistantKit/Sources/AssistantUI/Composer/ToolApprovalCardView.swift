@@ -41,16 +41,16 @@ public struct ToolApprovalCardView: View {
         }
     }
 
-    private var extraArgumentRows: [ToolArgumentLabel.Row] {
+    private func computeExtraArgumentRows(trimmedDetail: String) -> [ToolArgumentLabel.Row] {
         let rows = ToolArgumentLabel.rows(
             of: request.argumentsJSON,
             order: request.argumentOrder,
             title: request.title
         )
-        let trimmedDetail = request.detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        let reasonLabel = ToolArgumentLabel.known("reason")
         return rows.filter { row in
-            if row.label == ToolArgumentLabel.known("reason") { return false }
-            if !trimmedDetail.isEmpty && row.value.trimmingCharacters(in: .whitespacesAndNewlines) == trimmedDetail {
+            if row.label == reasonLabel { return false }
+            if !trimmedDetail.isEmpty, row.value.trimmingCharacters(in: .whitespacesAndNewlines) == trimmedDetail {
                 return false
             }
             return true
@@ -141,7 +141,7 @@ public struct ToolApprovalCardView: View {
             if !request.targets.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(request.targets, id: \.self) { target in
+                        ForEach(Array(request.targets.enumerated()), id: \.offset) { _, target in
                             HStack(spacing: 5) {
                                 Circle()
                                     .fill(Color.green)
@@ -178,49 +178,52 @@ public struct ToolApprovalCardView: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .strokeBorder(riskTint.opacity(0.22), lineWidth: 0.5)
                 )
-            } else if !trimmedDetail.isEmpty || !extraArgumentRows.isEmpty {
-                AssistantBoundedScrollView(maxHeight: compact ? 150 : 210) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if !trimmedDetail.isEmpty {
-                            Text(trimmedDetail)
-                                .font(.system(compact ? .caption2 : .caption, design: .monospaced))
-                                .foregroundStyle(.primary)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
+            } else {
+                let extraRows = computeExtraArgumentRows(trimmedDetail: trimmedDetail)
+                if !trimmedDetail.isEmpty || !extraRows.isEmpty {
+                    AssistantBoundedScrollView(maxHeight: compact ? 150 : 210) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if !trimmedDetail.isEmpty {
+                                Text(trimmedDetail)
+                                    .font(.system(compact ? .caption2 : .caption, design: .monospaced))
+                                    .foregroundStyle(.primary)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
 
-                        if !extraArgumentRows.isEmpty {
-                            VStack(alignment: .leading, spacing: 5) {
-                                ForEach(extraArgumentRows) { row in
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        if let label = row.label {
-                                            Text(label)
-                                                .font(.caption2.weight(.semibold))
-                                                .foregroundStyle(.secondary)
+                            if !extraRows.isEmpty {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    ForEach(extraRows) { row in
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            if let label = row.label {
+                                                Text(label)
+                                                    .font(.caption2.weight(.semibold))
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            Text(row.value)
+                                                .font(row.isMonospaced ? .system(.caption2, design: .monospaced) : .caption)
+                                                .foregroundStyle(.primary)
+                                                .textSelection(.enabled)
+                                                .fixedSize(horizontal: false, vertical: true)
                                         }
-                                        Text(row.value)
-                                            .font(row.isMonospaced ? .system(.caption2, design: .monospaced) : .caption)
-                                            .foregroundStyle(.primary)
-                                            .textSelection(.enabled)
-                                            .fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
+                                .padding(.top, trimmedDetail.isEmpty ? 0 : 4)
                             }
-                            .padding(.top, trimmedDetail.isEmpty ? 0 : 4)
                         }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.045),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(riskTint.opacity(0.22), lineWidth: 0.5)
+                    )
                 }
-                .background(
-                    Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.045),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(riskTint.opacity(0.22), lineWidth: 0.5)
-                )
             }
 
             // Fixed Decision Footer
@@ -236,7 +239,7 @@ public struct ToolApprovalCardView: View {
                 .buttonStyle(.bordered)
                 .controlSize(compact ? .small : .regular)
                 #if os(macOS)
-                .keyboardShortcut(.escape, modifiers: [])
+                    .keyboardShortcut(.escape, modifiers: [])
                 #endif
 
                 if request.allowsOneHourTrust, !request.isDestructive {

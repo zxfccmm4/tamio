@@ -17,6 +17,7 @@ public struct RXCardBackground: View {
         self.radius = radius
         self.glassy = glassy
     }
+
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.rxGlass) private var glass
 
@@ -62,7 +63,7 @@ public struct CapsLabel: View {
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ text: S, color: Color = .rxInkSecondary) {
+    public init(_ text: some StringProtocol, color: Color = .rxInkSecondary) {
         self.text = Text(verbatim: String(text))
         self.color = color
     }
@@ -83,13 +84,13 @@ public struct CardHead<Trailing: View>: View {
     let trailing: Trailing
 
     public init(_ title: LocalizedStringKey, @ViewBuilder trailing: () -> Trailing) {
-        self.label = CapsLabel(title)
+        label = CapsLabel(title)
         self.trailing = trailing()
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ title: S, @ViewBuilder trailing: () -> Trailing) {
-        self.label = CapsLabel(title)
+    public init(_ title: some StringProtocol, @ViewBuilder trailing: () -> Trailing) {
+        label = CapsLabel(title)
         self.trailing = trailing()
     }
 
@@ -109,7 +110,7 @@ public extension CardHead where Trailing == EmptyView {
     }
 
     @_disfavoredOverload
-    init<S: StringProtocol>(_ title: S) {
+    init(_ title: some StringProtocol) {
         self.init(title) { EmptyView() }
     }
 }
@@ -119,7 +120,7 @@ public struct HintText: View {
     let text: Text
     public init(_ text: LocalizedStringKey) { self.text = Text(text) }
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ text: S) { self.text = Text(verbatim: String(text)) }
+    public init(_ text: some StringProtocol) { self.text = Text(verbatim: String(text)) }
     public var body: some View {
         text
             .font(.rxAxis)
@@ -138,7 +139,7 @@ public struct HelpText: View {
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ text: S, isError: Bool = false) {
+    public init(_ text: some StringProtocol, isError: Bool = false) {
         self.text = Text(verbatim: String(text))
         self.isError = isError
     }

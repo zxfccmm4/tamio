@@ -84,17 +84,17 @@ public nonisolated enum AssistantMCPError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case let .invalidEndpoint(raw):
-            return String(localized: "Invalid MCP server URL: \(raw)", bundle: .module)
+            String(localized: "Invalid MCP server URL: \(raw)", bundle: .module)
         case let .httpStatus(code, body):
-            return body.isEmpty ? "MCP HTTP \(code)" : "MCP HTTP \(code): \(body)"
+            body.isEmpty ? "MCP HTTP \(code)" : "MCP HTTP \(code): \(body)"
         case .unauthorized:
-            return String(localized: "Authentication required for this MCP server.", bundle: .module)
+            String(localized: "Authentication required for this MCP server.", bundle: .module)
         case .sseEndpointMissing:
-            return String(localized: "The MCP SSE server did not advertise a message endpoint.", bundle: .module)
+            String(localized: "The MCP SSE server did not advertise a message endpoint.", bundle: .module)
         case .invalidJSONRPCResponse:
-            return String(localized: "The MCP server returned an unreadable JSON-RPC response.", bundle: .module)
+            String(localized: "The MCP server returned an unreadable JSON-RPC response.", bundle: .module)
         case let .rpcError(code, message):
-            return "MCP error (\(code)): \(message)"
+            "MCP error (\(code)): \(message)"
         }
     }
 }
@@ -120,6 +120,7 @@ private actor AssistantMCPSessionStore {
     }
 
     private var entries: [UUID: CachedSession] = [:]
+    private var inFlightInitializations: [UUID: Task<String?, Error>] = [:]
 
     func session(for server: AssistantMCPServerConfig) -> CachedSession? {
         guard let cached = entries[server.id],
@@ -138,9 +139,32 @@ private actor AssistantMCPSessionStore {
         )
     }
 
+    func initializeIfNeeded(
+        for server: AssistantMCPServerConfig,
+        performer: @escaping @Sendable () async throws -> String?
+    ) async throws -> String? {
+        if let cached = session(for: server), cached.initialized {
+            return cached.sessionID
+        }
+        if let existing = inFlightInitializations[server.id] {
+            return try await existing.value
+        }
+        let task = Task<String?, Error> {
+            try await performer()
+        }
+        inFlightInitializations[server.id] = task
+        defer {
+            if inFlightInitializations[server.id] == task {
+                inFlightInitializations.removeValue(forKey: server.id)
+            }
+        }
+        return try await task.value
+    }
+
     @discardableResult
     func remove(serverID: UUID) -> CachedSession? {
-        entries.removeValue(forKey: serverID)
+        inFlightInitializations.removeValue(forKey: serverID)?.cancel()
+        return entries.removeValue(forKey: serverID)
     }
 }
 
@@ -148,7 +172,7 @@ private actor AssistantMCPSessionStore {
 
 private actor LegacySSERPCMailbox {
     private var endpointURL: URL?
-    private var endpointWaiters: [CheckedContinuation<URL, Error>] = []
+    private var endpointWaiters: [UUID: CheckedContinuation<URL, Error>] = [:]
     private var bufferedResponses: [String: AssistantJSONValue] = [:]
     private var responseWaiters: [String: CheckedContinuation<AssistantJSONValue, Error>] = [:]
     private var failure: Error?
@@ -158,16 +182,40 @@ private actor LegacySSERPCMailbox {
         endpointURL = url
         let waiters = endpointWaiters
         endpointWaiters.removeAll()
-        for waiter in waiters {
+        for (_, waiter) in waiters {
             waiter.resume(returning: url)
         }
     }
 
     func waitForEndpoint() async throws -> URL {
+        try Task.checkCancellation()
         if let endpointURL { return endpointURL }
         if let failure { throw failure }
-        return try await withCheckedThrowingContinuation { cont in
-            endpointWaiters.append(cont)
+        let waiterID = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { cont in
+                if Task.isCancelled {
+                    cont.resume(throwing: CancellationError())
+                    return
+                }
+                if let endpointURL {
+                    cont.resume(returning: endpointURL)
+                    return
+                }
+                if let failure {
+                    cont.resume(throwing: failure)
+                    return
+                }
+                endpointWaiters[waiterID] = cont
+            }
+        } onCancel: {
+            Task { await self.cancelEndpointWaiter(id: waiterID) }
+        }
+    }
+
+    private func cancelEndpointWaiter(id: UUID) {
+        if let waiter = endpointWaiters.removeValue(forKey: id) {
+            waiter.resume(throwing: CancellationError())
         }
     }
 
@@ -181,12 +229,25 @@ private actor LegacySSERPCMailbox {
     }
 
     func waitForResponse(id: String) async throws -> AssistantJSONValue {
+        try Task.checkCancellation()
         if let buffered = bufferedResponses.removeValue(forKey: id) {
             return buffered
         }
         if let failure { throw failure }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { cont in
+                if Task.isCancelled {
+                    cont.resume(throwing: CancellationError())
+                    return
+                }
+                if let buffered = bufferedResponses.removeValue(forKey: id) {
+                    cont.resume(returning: buffered)
+                    return
+                }
+                if let failure {
+                    cont.resume(throwing: failure)
+                    return
+                }
                 responseWaiters[id] = cont
             }
         } onCancel: {
@@ -206,7 +267,7 @@ private actor LegacySSERPCMailbox {
         }
         let epWaiters = endpointWaiters
         endpointWaiters.removeAll()
-        for waiter in epWaiters {
+        for (_, waiter) in epWaiters {
             waiter.resume(throwing: error)
         }
         let respWaiters = responseWaiters
@@ -238,9 +299,9 @@ public nonisolated struct AssistantMCPClient: Sendable {
     public func listTools(server: AssistantMCPServerConfig) async throws -> [AssistantMCPToolDescriptor] {
         switch server.transport {
         case .streamableHTTP:
-            return try await listToolsStreamableHTTP(server: server)
+            try await listToolsStreamableHTTP(server: server)
         case .sse:
-            return try await listToolsLegacySSE(server: server)
+            try await listToolsLegacySSE(server: server)
         }
     }
 
@@ -251,12 +312,11 @@ public nonisolated struct AssistantMCPClient: Sendable {
         toolName: String,
         arguments: [String: Any]
     ) async throws -> AssistantToolOutput {
-        let result: AssistantJSONValue
-        switch server.transport {
+        let result: AssistantJSONValue = switch server.transport {
         case .streamableHTTP:
-            result = try await callToolStreamableHTTP(server: server, toolName: toolName, arguments: arguments)
+            try await callToolStreamableHTTP(server: server, toolName: toolName, arguments: arguments)
         case .sse:
-            result = try await callToolLegacySSE(server: server, toolName: toolName, arguments: arguments)
+            try await callToolLegacySSE(server: server, toolName: toolName, arguments: arguments)
         }
         return Self.parseToolCallResult(result)
     }
@@ -339,7 +399,7 @@ public nonisolated struct AssistantMCPClient: Sendable {
             do {
                 let (value, nextSessionID) = try await withTaskCancellationHandler {
                     try await sendJSONRPCWithHeaders(
-                        endpointURL: try Self.validatedEndpointURL(server.endpointURL),
+                        endpointURL: Self.validatedEndpointURL(server.endpointURL),
                         server: server,
                         sessionID: sessionID,
                         requestID: requestID,
@@ -349,7 +409,7 @@ public nonisolated struct AssistantMCPClient: Sendable {
                 } onCancel: {
                     if propagateCancellation {
                         Task.detached {
-                            await self.sendCancelledNotification(
+                            await sendCancelledNotification(
                                 server: server,
                                 sessionID: sessionID,
                                 requestID: requestID
@@ -366,7 +426,7 @@ public nonisolated struct AssistantMCPClient: Sendable {
                 _ = await sessionStore.remove(serverID: server.id)
                 continue
             } catch let AssistantMCPError.unauthorized(challenge) where !retriedAuth {
-                if let authorizer, (try? await authorizer.handleUnauthorized(for: server, wwwAuthenticate: challenge)) == true {
+                if let authorizer, await (try? authorizer.handleUnauthorized(for: server, wwwAuthenticate: challenge)) == true {
                     retriedAuth = true
                     _ = await sessionStore.remove(serverID: server.id)
                     continue
@@ -377,38 +437,39 @@ public nonisolated struct AssistantMCPClient: Sendable {
     }
 
     private func ensureStreamableSession(server: AssistantMCPServerConfig) async throws -> String? {
-        if let cached = await sessionStore.session(for: server), cached.initialized {
-            return cached.sessionID
-        }
-        let url = try Self.validatedEndpointURL(server.endpointURL)
-        do {
-            let (_, sessionID) = try await sendJSONRPCWithHeaders(
-                endpointURL: url,
-                server: server,
-                sessionID: nil,
-                requestID: UUID().uuidString,
-                method: "initialize",
-                params: Self.initializeParams()
-            )
-            await sendJSONRPCNotification(
-                endpointURL: url,
-                server: server,
-                sessionID: sessionID,
-                method: "notifications/initialized",
-                params: [:]
-            )
-            await sessionStore.store(server: server, sessionID: sessionID)
-            return sessionID
-        } catch let error as AssistantMCPError {
-            if case .unauthorized = error {
-                throw error
+        try await sessionStore.initializeIfNeeded(for: server) {
+            let url = try Self.validatedEndpointURL(server.endpointURL)
+            do {
+                let (_, sessionID) = try await sendJSONRPCWithHeaders(
+                    endpointURL: url,
+                    server: server,
+                    sessionID: nil,
+                    requestID: UUID().uuidString,
+                    method: "initialize",
+                    params: Self.initializeParams()
+                )
+                await sendJSONRPCNotification(
+                    endpointURL: url,
+                    server: server,
+                    sessionID: sessionID,
+                    method: "notifications/initialized",
+                    params: [:]
+                )
+                await sessionStore.store(server: server, sessionID: sessionID)
+                return sessionID
+            } catch let error as AssistantMCPError {
+                if case .unauthorized = error {
+                    throw error
+                }
+                // Some lightweight stateless servers skip `initialize`; allow direct RPC fallback.
+                await self.sessionStore.store(server: server, sessionID: nil)
+                return nil
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                await sessionStore.store(server: server, sessionID: nil)
+                return nil
             }
-            // Some lightweight stateless servers skip `initialize`; allow direct RPC fallback.
-            await sessionStore.store(server: server, sessionID: nil)
-            return nil
-        } catch {
-            await sessionStore.store(server: server, sessionID: nil)
-            return nil
         }
     }
 
@@ -443,7 +504,7 @@ public nonisolated struct AssistantMCPClient: Sendable {
                 if let cursor, !cursor.isEmpty {
                     params["cursor"] = cursor
                 }
-                let result = try await self.sendLegacySSERPC(
+                let result = try await sendLegacySSERPC(
                     postURL: postURL,
                     server: server,
                     mailbox: mailbox,
@@ -471,7 +532,7 @@ public nonisolated struct AssistantMCPClient: Sendable {
         return try await withLegacySSEConnection(server: server) { postURL, mailbox in
             let requestID = UUID().uuidString
             return try await withTaskCancellationHandler {
-                try await self.sendLegacySSERPC(
+                try await sendLegacySSERPC(
                     postURL: postURL,
                     server: server,
                     mailbox: mailbox,
@@ -484,7 +545,7 @@ public nonisolated struct AssistantMCPClient: Sendable {
                 )
             } onCancel: {
                 Task.detached {
-                    await self.sendJSONRPCNotification(
+                    await sendJSONRPCNotification(
                         endpointURL: postURL,
                         server: server,
                         sessionID: nil,
@@ -500,6 +561,24 @@ public nonisolated struct AssistantMCPClient: Sendable {
     }
 
     private func withLegacySSEConnection<T: Sendable>(
+        server: AssistantMCPServerConfig,
+        operation: @Sendable (URL, LegacySSERPCMailbox) async throws -> T
+    ) async throws -> T {
+        var retriedAuth = false
+        while true {
+            do {
+                return try await performLegacySSEConnection(server: server, operation: operation)
+            } catch let AssistantMCPError.unauthorized(challenge) where !retriedAuth {
+                if let authorizer, await (try? authorizer.handleUnauthorized(for: server, wwwAuthenticate: challenge)) == true {
+                    retriedAuth = true
+                    continue
+                }
+                throw AssistantMCPError.unauthorized(wwwAuthenticate: challenge)
+            }
+        }
+    }
+
+    private func performLegacySSEConnection<T: Sendable>(
         server: AssistantMCPServerConfig,
         operation: @Sendable (URL, LegacySSERPCMailbox) async throws -> T
     ) async throws -> T {
@@ -531,6 +610,7 @@ public nonisolated struct AssistantMCPClient: Sendable {
 
                 var currentEvent = "message"
                 var dataLines: [String] = []
+                let decoder = JSONDecoder()
 
                 func flushEvent() async {
                     guard !dataLines.isEmpty else {
@@ -549,33 +629,51 @@ public nonisolated struct AssistantMCPClient: Sendable {
                         return
                     }
                     if let payloadData = joined.data(using: .utf8),
-                       let envelope = try? JSONDecoder().decode(AssistantJSONValue.self, from: payloadData)
+                       let envelope = try? decoder.decode(AssistantJSONValue.self, from: payloadData)
                     {
                         await mailbox.deliverMessage(envelope)
                     }
                 }
 
-                for try await rawLine in bytes.lines {
-                    try Task.checkCancellation()
-                    let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+                func processLine(_ rawLine: String) async {
+                    let line = rawLine.trimmingCharacters(in: .whitespaces)
                     if line.isEmpty {
                         await flushEvent()
-                        continue
+                        return
+                    }
+                    if line.hasPrefix(":") {
+                        return
                     }
                     if line.hasPrefix("event:") {
-                        // URLSession.AsyncBytes.lines omits blank lines; flush prior buffered event if present.
-                        if !dataLines.isEmpty {
-                            await flushEvent()
-                        }
                         currentEvent = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
                     } else if line.hasPrefix("data:") {
                         let body = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
                         dataLines.append(body)
-                        // Immediately handle single-line endpoint/JSON events because `bytes.lines` strips blank separators.
-                        if currentEvent == "endpoint" || body.hasSuffix("}") {
-                            await flushEvent()
-                        }
                     }
+                }
+
+                // Read raw UTF-8 bytes so blank-line (`\n\n` / `\r\n\r\n`) SSE event delimiters
+                // are preserved and multi-line JSON-RPC payloads never flush prematurely.
+                var lineBytes: [UInt8] = []
+                lineBytes.reserveCapacity(256)
+                for try await byte in bytes {
+                    try Task.checkCancellation()
+                    if byte == 0x0A { // '\n'
+                        if lineBytes.last == 0x0D { // '\r'
+                            lineBytes.removeLast()
+                        }
+                        let rawLine = String(decoding: lineBytes, as: UTF8.self)
+                        lineBytes.removeAll(keepingCapacity: true)
+                        await processLine(rawLine)
+                    } else {
+                        lineBytes.append(byte)
+                    }
+                }
+                if !lineBytes.isEmpty {
+                    if lineBytes.last == 0x0D {
+                        lineBytes.removeLast()
+                    }
+                    await processLine(String(decoding: lineBytes, as: UTF8.self))
                 }
                 await flushEvent()
                 await mailbox.failAll(AssistantMCPError.sseEndpointMissing)
@@ -584,26 +682,29 @@ public nonisolated struct AssistantMCPClient: Sendable {
             }
         }
 
-        defer { readerTask.cancel() }
+        return try await withTaskCancellationHandler {
+            defer { readerTask.cancel() }
+            let postURL = try await mailbox.waitForEndpoint()
+            _ = try? await sendLegacySSERPC(
+                postURL: postURL,
+                server: server,
+                mailbox: mailbox,
+                requestID: UUID().uuidString,
+                method: "initialize",
+                params: Self.initializeParams()
+            )
+            await sendJSONRPCNotification(
+                endpointURL: postURL,
+                server: server,
+                sessionID: nil,
+                method: "notifications/initialized",
+                params: [:]
+            )
 
-        let postURL = try await mailbox.waitForEndpoint()
-        _ = try? await sendLegacySSERPC(
-            postURL: postURL,
-            server: server,
-            mailbox: mailbox,
-            requestID: UUID().uuidString,
-            method: "initialize",
-            params: Self.initializeParams()
-        )
-        await sendJSONRPCNotification(
-            endpointURL: postURL,
-            server: server,
-            sessionID: nil,
-            method: "notifications/initialized",
-            params: [:]
-        )
-
-        return try await operation(postURL, mailbox)
+            return try await operation(postURL, mailbox)
+        } onCancel: {
+            readerTask.cancel()
+        }
     }
 
     private func sendLegacySSERPC(
@@ -920,17 +1021,14 @@ public final class AssistantMCPTool: AssistantTool, @unchecked Sendable {
         self.server = server
         self.descriptor = descriptor
         self.client = client
-        let sanitizedServer = server.name
-            .lowercased()
-            .replacingOccurrences(of: #"[^a-z0-9_]+"#, with: "_", options: .regularExpression)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "_"))
+        let sanitizedServer = Self.sanitizeServerIdentifier(server.name)
         let prefix = sanitizedServer.isEmpty ? "mcp" : "mcp_\(sanitizedServer)"
-        self.functionName = "\(prefix)__\(descriptor.name)"
-        self.displayName = "\(server.name): \(descriptor.name)"
-        self.activeStatusText = String(localized: "Running \(descriptor.name)…", bundle: .module)
-        self.access = server.requireApproval ? .approvalGated : .readOnly
+        functionName = "\(prefix)__\(descriptor.name)"
+        displayName = "\(server.name): \(descriptor.name)"
+        activeStatusText = String(localized: "Running \(descriptor.name)…", bundle: .module)
+        access = server.requireApproval ? .approvalGated : .readOnly
 
-        self.schema = LLMToolSchema(
+        schema = LLMToolSchema(
             name: functionName,
             description: descriptor.description.isEmpty
                 ? "MCP tool \(descriptor.name) on \(server.name)"
@@ -978,6 +1076,26 @@ public final class AssistantMCPTool: AssistantTool, @unchecked Sendable {
             arguments: arguments.decodedDictionary()
         )
     }
+
+    private static func sanitizeServerIdentifier(_ raw: String) -> String {
+        var out = ""
+        out.reserveCapacity(raw.utf8.count)
+        var lastWasUnderscore = false
+        for scalar in raw.lowercased().unicodeScalars {
+            let v = scalar.value
+            let isAllowed = (v >= 0x61 && v <= 0x7A) || (v >= 0x30 && v <= 0x39) || v == 0x5F
+            if isAllowed {
+                out.unicodeScalars.append(scalar)
+                lastWasUnderscore = (v == 0x5F)
+            } else if !lastWasUnderscore {
+                out.append("_")
+                lastWasUnderscore = true
+            }
+        }
+        while out.first == "_" { out.removeFirst() }
+        while out.last == "_" { out.removeLast() }
+        return out
+    }
 }
 
 // MARK: - Observable MCP Service
@@ -1002,10 +1120,10 @@ public final class AssistantMCPService {
         client: AssistantMCPClient = AssistantMCPClient(),
         storeSensitiveHeadersInKeychain: Bool = true
     ) {
-        self.storageKey = "\(storageNamespace).mcpServers.v1"
+        storageKey = "\(storageNamespace).mcpServers.v1"
         self.defaults = defaults
         self.client = client
-        self.keychain = storeSensitiveHeadersInKeychain
+        keychain = storeSensitiveHeadersInKeychain
             ? AssistantKeychain(service: keychainService ?? "\(storageNamespace).mcp.headers")
             : nil
 
@@ -1033,7 +1151,7 @@ public final class AssistantMCPService {
                 }
                 decoded[idx].headers = merged
             }
-            self.servers = decoded
+            servers = decoded
             if migratedLegacySecrets {
                 persist()
             }
@@ -1052,7 +1170,7 @@ public final class AssistantMCPService {
             let previous = servers[idx]
             servers[idx] = server
             if previous.endpointURL != server.endpointURL || previous.transport != server.transport {
-                let client = self.client
+                let client = client
                 Task.detached { await client.disconnect(server: previous) }
             }
         } else {
@@ -1065,7 +1183,7 @@ public final class AssistantMCPService {
 
     public func delete(id: UUID) {
         if let existing = servers.first(where: { $0.id == id }) {
-            let client = self.client
+            let client = client
             Task.detached { await client.disconnect(server: existing) }
         }
         servers.removeAll { $0.id == id }
@@ -1080,7 +1198,7 @@ public final class AssistantMCPService {
         servers[idx].isEnabled.toggle()
         if !servers[idx].isEnabled {
             let server = servers[idx]
-            let client = self.client
+            let client = client
             Task.detached { await client.disconnect(server: server) }
         }
         persist()
@@ -1101,8 +1219,35 @@ public final class AssistantMCPService {
     }
 
     public func refreshAllEnabledServers() async {
-        for server in servers where server.isEnabled {
-            await refreshTools(for: server.id)
+        let enabledServers = servers.filter(\.isEnabled)
+        guard !enabledServers.isEmpty else { return }
+
+        for server in enabledServers {
+            refreshingServerIDs.insert(server.id)
+            lastErrors.removeValue(forKey: server.id)
+        }
+        let client = client
+
+        await withTaskGroup(of: (UUID, Result<[AssistantMCPToolDescriptor], Error>).self) { group in
+            for server in enabledServers {
+                group.addTask {
+                    do {
+                        let tools = try await client.listTools(server: server)
+                        return (server.id, .success(tools))
+                    } catch {
+                        return (server.id, .failure(error))
+                    }
+                }
+            }
+            for await (serverID, outcome) in group {
+                refreshingServerIDs.remove(serverID)
+                switch outcome {
+                case let .success(tools):
+                    discoveredTools[serverID] = tools
+                case let .failure(error):
+                    lastErrors[serverID] = error.localizedDescription
+                }
+            }
         }
     }
 

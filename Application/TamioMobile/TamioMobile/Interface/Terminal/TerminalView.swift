@@ -630,8 +630,8 @@ private struct TerminalSessionHost: View {
 
     private var title: String {
         switch activeContext.remoteType {
-        case .machine: return activeContext.machine.name
-        default: return activeContext.navigationTitle
+        case .machine: activeContext.machine.name
+        default: activeContext.navigationTitle
         }
     }
 
@@ -906,10 +906,10 @@ private struct MobileTerminalLiveAIBanner: View {
     @State private var pulse = false
 
     var body: some View {
-        let bannerBg: Color = Color.accentColor.opacity(0.14)
+        let bannerBg = Color.accentColor.opacity(0.14)
         return HStack(alignment: .top, spacing: 8) {
             ZStack {
-                if !reduceMotion && scenePhase == .active {
+                if !reduceMotion, scenePhase == .active {
                     Circle()
                         .fill(Color.accentColor.opacity(0.32))
                         .frame(width: 14, height: 14)

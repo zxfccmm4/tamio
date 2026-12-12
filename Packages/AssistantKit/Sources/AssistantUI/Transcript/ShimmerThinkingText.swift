@@ -15,11 +15,23 @@ public struct ShimmerThinkingText: View {
     public let isActive: Bool
     public let font: Font
 
+    /// Non-observable holder for scheduling metadata so mutating task handles or
+    /// transition timestamps never invalidates the SwiftUI `body`.
+    @MainActor
+    private final class TransitionState {
+        var lastTransitionAt: Date = .distantPast
+        var pendingTask: Task<Void, Never>?
+
+        func cancel() {
+            pendingTask?.cancel()
+            pendingTask = nil
+        }
+    }
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var displayedText: String
-    @State private var lastTransitionAt: Date = .distantPast
-    @State private var pendingTask: Task<Void, Never>?
+    @State private var transitionState = TransitionState()
     @State private var breathing = false
 
     private static let minimumHoldInterval: TimeInterval = 1.0
@@ -32,7 +44,7 @@ public struct ShimmerThinkingText: View {
         self.text = text
         self.isActive = isActive
         self.font = font
-        self._displayedText = State(initialValue: text)
+        _displayedText = State(initialValue: text)
     }
 
     private var shouldAnimate: Bool {
@@ -51,8 +63,7 @@ public struct ShimmerThinkingText: View {
             }
             .onChange(of: isActive) { _, active in
                 if !active {
-                    pendingTask?.cancel()
-                    pendingTask = nil
+                    transitionState.cancel()
                     displayedText = text
                 }
                 syncAnimation()
@@ -64,19 +75,18 @@ public struct ShimmerThinkingText: View {
                 syncAnimation()
             }
             .onDisappear {
-                pendingTask?.cancel()
-                pendingTask = nil
+                transitionState.cancel()
                 breathing = false
             }
     }
 
     private func syncAnimation() {
         if shouldAnimate {
-            breathing = false
+            guard !breathing else { return }
             withAnimation(.easeInOut(duration: 1.05).repeatForever(autoreverses: true)) {
                 breathing = true
             }
-        } else {
+        } else if breathing {
             withAnimation(.default) {
                 breathing = false
             }
@@ -85,28 +95,29 @@ public struct ShimmerThinkingText: View {
 
     private func scheduleTextTransition(to next: String) {
         guard next != displayedText else { return }
-        pendingTask?.cancel()
-        pendingTask = nil
+        transitionState.cancel()
 
         if !isActive {
             displayedText = next
-            lastTransitionAt = Date()
+            transitionState.lastTransitionAt = Date()
             return
         }
 
-        let elapsed = Date().timeIntervalSince(lastTransitionAt)
+        let elapsed = Date().timeIntervalSince(transitionState.lastTransitionAt)
         if elapsed >= Self.minimumHoldInterval {
             displayedText = next
-            lastTransitionAt = Date()
+            transitionState.lastTransitionAt = Date()
             return
         }
 
         let delay = Self.minimumHoldInterval - elapsed
-        pendingTask = Task { @MainActor in
+        let state = transitionState
+        state.pendingTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
             displayedText = next
-            lastTransitionAt = Date()
+            state.lastTransitionAt = Date()
+            state.pendingTask = nil
         }
     }
 }

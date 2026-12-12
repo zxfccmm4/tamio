@@ -36,7 +36,7 @@ public extension AIModelFilter {
 
 /// Understated SF Symbol indicators for differentiating model capabilities
 /// (vision & reasoning) without loud colored boxes or badge clutter.
-public struct AIModelCapabilityGlyphs: View {
+public struct AIModelCapabilityGlyphs: View, Equatable {
     public let capabilities: AssistantModelCapabilities
 
     public init(capabilities: AssistantModelCapabilities) {
@@ -88,7 +88,7 @@ public struct AIModelCapabilityGlyphs: View {
 }
 
 /// Compact brand icon shown only for known multi-vendor model brands (avoids generic placeholder icon spam).
-public struct AIModelVendorAvatar: View {
+public struct AIModelVendorAvatar: View, Equatable {
     public let vendor: AIModelVendor
     public var size: CGFloat
 
@@ -111,7 +111,7 @@ public struct AIModelVendorAvatar: View {
 }
 
 /// Native list-row content for a single AI model entry across macOS and iOS.
-public struct AIModelRowContent: View {
+public struct AIModelRowContent: View, Equatable {
     @Environment(\.assistantTheme) private var theme
 
     public let info: AIModelDisplayInfo
@@ -120,6 +120,7 @@ public struct AIModelRowContent: View {
     public let isSelected: Bool
     public let isHovered: Bool
     public let onTogglePin: (() -> Void)?
+    private let hasTogglePin: Bool
 
     public init(
         info: AIModelDisplayInfo,
@@ -135,6 +136,16 @@ public struct AIModelRowContent: View {
         self.isSelected = isSelected
         self.isHovered = isHovered
         self.onTogglePin = onTogglePin
+        hasTogglePin = onTogglePin != nil
+    }
+
+    public nonisolated static func == (lhs: AIModelRowContent, rhs: AIModelRowContent) -> Bool {
+        lhs.info == rhs.info
+            && lhs.subtitle == rhs.subtitle
+            && lhs.showsVendorAvatar == rhs.showsVendorAvatar
+            && lhs.isSelected == rhs.isSelected
+            && lhs.isHovered == rhs.isHovered
+            && lhs.hasTogglePin == rhs.hasTogglePin
     }
 
     private var effectiveSubtitle: String? {
@@ -150,11 +161,11 @@ public struct AIModelRowContent: View {
     public var body: some View {
         HStack(spacing: 8) {
             #if os(macOS)
-            Image(systemName: "checkmark")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(theme.accentColor)
-                .frame(width: 14)
-                .opacity(isSelected ? 1 : 0)
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.accentColor)
+                    .frame(width: 14)
+                    .opacity(isSelected ? 1 : 0)
             #endif
 
             if showsVendorAvatar {
@@ -163,11 +174,11 @@ public struct AIModelRowContent: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(info.shortName)
-                    #if os(macOS)
+                #if os(macOS)
                     .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
-                    #else
+                #else
                     .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                    #endif
+                #endif
                     .foregroundStyle(isSelected ? theme.accentColor : .primary)
                     .lineLimit(1)
 
@@ -185,40 +196,52 @@ public struct AIModelRowContent: View {
 
             if let onTogglePin {
                 #if os(macOS)
-                let showStar = info.isPinned || isHovered
+                    let showStar = info.isPinned || isHovered
+                    Button {
+                        onTogglePin()
+                    } label: {
+                        Image(systemName: info.isPinned ? "star.fill" : "star")
+                            .font(.system(size: 11))
+                            .foregroundStyle(info.isPinned ? Color.orange : Color.secondary.opacity(0.6))
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                            .opacity(showStar ? 1 : 0)
+                    }
+                    .buttonStyle(.plain)
+                    .allowsHitTesting(showStar)
+                    .help(
+                        info.isPinned
+                            ? String(localized: "Unpin Model", bundle: .module)
+                            : String(localized: "Pin Model", bundle: .module)
+                    )
+                    .accessibilityLabel(
+                        info.isPinned
+                            ? String(localized: "Unpin Model", bundle: .module)
+                            : String(localized: "Pin Model", bundle: .module)
+                    )
                 #else
-                let showStar = info.isPinned
+                    if info.isPinned {
+                        Button {
+                            onTogglePin()
+                        } label: {
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Color.orange)
+                                .frame(width: 20, height: 20)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "Unpin Model", bundle: .module))
+                    }
                 #endif
-
-                Button {
-                    onTogglePin()
-                } label: {
-                    Image(systemName: info.isPinned ? "star.fill" : "star")
-                        .font(.system(size: 11))
-                        .foregroundStyle(info.isPinned ? Color.orange : Color.secondary.opacity(0.6))
-                        .frame(width: 20, height: 20)
-                        .contentShape(Rectangle())
-                        .opacity(showStar ? 1 : 0)
-                }
-                .buttonStyle(.plain)
-                .help(
-                    info.isPinned
-                        ? String(localized: "Unpin Model", bundle: .module)
-                        : String(localized: "Pin Model", bundle: .module)
-                )
-                .accessibilityLabel(
-                    info.isPinned
-                        ? String(localized: "Unpin Model", bundle: .module)
-                        : String(localized: "Pin Model", bundle: .module)
-                )
             }
 
             #if os(iOS)
-            if isSelected {
-                Image(systemName: "checkmark")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(theme.accentColor)
-            }
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(theme.accentColor)
+                }
             #endif
         }
         .contentShape(Rectangle())

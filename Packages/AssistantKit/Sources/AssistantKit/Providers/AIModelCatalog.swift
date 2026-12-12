@@ -186,25 +186,62 @@ public nonisolated struct AIModelDisplayInfo: Identifiable, Hashable, Sendable {
         isPinned: Bool
     ) {
         let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.id = trimmed
+        id = trimmed
         if let slash = trimmed.firstIndex(of: "/") {
             let prefix = String(trimmed[..<slash]).trimmingCharacters(in: .whitespacesAndNewlines)
             let suffix = String(trimmed[trimmed.index(after: slash)...]).trimmingCharacters(in: .whitespacesAndNewlines)
             if !prefix.isEmpty, !suffix.isEmpty {
-                self.vendorPrefix = prefix
-                self.shortName = suffix
+                vendorPrefix = prefix
+                shortName = suffix
             } else {
-                self.vendorPrefix = nil
-                self.shortName = trimmed
+                vendorPrefix = nil
+                shortName = trimmed
             }
         } else {
-            self.vendorPrefix = nil
-            self.shortName = trimmed
+            vendorPrefix = nil
+            shortName = trimmed
         }
-        self.vendor = AIModelVendor.detect(for: trimmed)
-        self.capabilities = AssistantModelCapabilities.inferred(modelID: trimmed, providerKind: providerKind)
+        vendor = AIModelVendor.detect(for: trimmed)
+        capabilities = AssistantModelCapabilities.inferred(modelID: trimmed, providerKind: providerKind)
         self.isRecommended = isRecommended
         self.isPinned = isPinned
+    }
+
+    init(
+        trimmedID: String,
+        vendor: AIModelVendor,
+        capabilities: AssistantModelCapabilities,
+        isRecommended: Bool,
+        isPinned: Bool
+    ) {
+        id = trimmedID
+        if let slash = trimmedID.firstIndex(of: "/") {
+            let prefix = String(trimmedID[..<slash]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let suffix = String(trimmedID[trimmedID.index(after: slash)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !prefix.isEmpty, !suffix.isEmpty {
+                vendorPrefix = prefix
+                shortName = suffix
+            } else {
+                vendorPrefix = nil
+                shortName = trimmedID
+            }
+        } else {
+            vendorPrefix = nil
+            shortName = trimmedID
+        }
+        self.vendor = vendor
+        self.capabilities = capabilities
+        self.isRecommended = isRecommended
+        self.isPinned = isPinned
+    }
+
+    /// Lightweight short display name extraction without computing vendor or capability metadata.
+    public static func shortName(for modelID: String) -> String {
+        let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let slash = trimmed.firstIndex(of: "/") else { return trimmed }
+        let prefix = trimmed[..<slash].trimmingCharacters(in: .whitespacesAndNewlines)
+        let suffix = trimmed[trimmed.index(after: slash)...].trimmingCharacters(in: .whitespacesAndNewlines)
+        return (!prefix.isEmpty && !suffix.isEmpty) ? suffix : trimmed
     }
 }
 
@@ -255,13 +292,30 @@ public nonisolated enum AIModelCatalog {
         let tokens = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
         guard !tokens.isEmpty else { return true }
         let vendor = AIModelVendor.detect(for: modelID)
-        let haystack: String
-        if let providerName, !providerName.isEmpty {
-            haystack = "\(providerName) \(vendor.displayName) \(modelID)".lowercased()
-        } else {
-            haystack = "\(vendor.displayName) \(modelID)".lowercased()
+        return matchesPreTokenized(
+            lowerModelID: modelID.lowercased(),
+            lowerVendorDisplayName: vendor.displayName.lowercased(),
+            lowerProviderName: providerName?.lowercased(),
+            tokens: tokens
+        )
+    }
+
+    private static func matchesPreTokenized(
+        lowerModelID: String,
+        lowerVendorDisplayName: String,
+        lowerProviderName: String?,
+        tokens: [String]
+    ) -> Bool {
+        for token in tokens {
+            if lowerModelID.contains(token) || lowerVendorDisplayName.contains(token) {
+                continue
+            }
+            if let lowerProviderName, !lowerProviderName.isEmpty, lowerProviderName.contains(token) {
+                continue
+            }
+            return false
         }
-        return tokens.allSatisfy { haystack.contains($0) }
+        return true
     }
 
     public static func partitioned(
@@ -277,71 +331,93 @@ public nonisolated enum AIModelCatalog {
         let baseModels = models.isEmpty ? recommendedModels : models
         let allIDs = deduplicated(pinnedModels + baseModels)
         let pinnedOrder: [String: Int] = Dictionary(
-            uniqueKeysWithValues: deduplicated(pinnedModels).enumerated().map { ($0.element.lowercased(), $0.offset) }
+            deduplicated(pinnedModels).enumerated().map { ($0.element.lowercased(), $0.offset) },
+            uniquingKeysWith: { first, _ in first }
         )
         let recommendedOrder: [String: Int] = Dictionary(
-            uniqueKeysWithValues: deduplicated(recommendedModels).enumerated().map { ($0.element.lowercased(), $0.offset) }
+            deduplicated(recommendedModels).enumerated().map { ($0.element.lowercased(), $0.offset) },
+            uniquingKeysWith: { first, _ in first }
         )
 
-        var pinned: [AIModelDisplayInfo] = []
-        var others: [AIModelDisplayInfo] = []
+        let queryTokens = query.isEmpty
+            ? []
+            : query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        let lowerProviderName = providerName?.lowercased()
+
+        var pinnedEntries: [(info: AIModelDisplayInfo, rank: Int)] = []
+        var otherEntries: [(info: AIModelDisplayInfo, recRank: Int?)] = []
+        pinnedEntries.reserveCapacity(min(pinnedOrder.count, allIDs.count))
+        otherEntries.reserveCapacity(allIDs.count)
 
         for modelID in allIDs {
             let lower = modelID.lowercased()
-            let isPinned = pinnedOrder[lower] != nil
-            let isRecommended = recommendedOrder[lower] != nil
+            let pinnedRank = pinnedOrder[lower]
+            let isPinned = pinnedRank != nil
+
+            if filter == .pinned, !isPinned {
+                continue
+            }
+
+            let vendor = AIModelVendor.detect(for: modelID)
+            if let vendorKey, vendor.key != vendorKey {
+                continue
+            }
+
+            if !queryTokens.isEmpty {
+                guard matchesPreTokenized(
+                    lowerModelID: lower,
+                    lowerVendorDisplayName: vendor.displayName.lowercased(),
+                    lowerProviderName: lowerProviderName,
+                    tokens: queryTokens
+                ) else {
+                    continue
+                }
+            }
+
+            let capabilities = AssistantModelCapabilities.inferred(modelID: modelID, providerKind: providerKind)
+            switch filter {
+            case .all, .pinned:
+                break
+            case .vision:
+                guard capabilities.contains(.visual) else { continue }
+            case .reasoning:
+                guard capabilities.contains(.reasoning) else { continue }
+            }
+
+            let recRank = recommendedOrder[lower]
             let info = AIModelDisplayInfo(
-                modelID: modelID,
-                providerKind: providerKind,
-                isRecommended: isRecommended,
+                trimmedID: modelID,
+                vendor: vendor,
+                capabilities: capabilities,
+                isRecommended: recRank != nil,
                 isPinned: isPinned
             )
 
-            if let vendorKey, info.vendor.key != vendorKey {
-                continue
-            }
-
-            switch filter {
-            case .all:
-                break
-            case .pinned:
-                guard info.isPinned else { continue }
-            case .vision:
-                guard info.capabilities.contains(.visual) else { continue }
-            case .reasoning:
-                guard info.capabilities.contains(.reasoning) else { continue }
-            }
-
-            guard matches(modelID: modelID, providerName: providerName, query: query) else {
-                continue
-            }
-
-            if info.isPinned {
-                pinned.append(info)
+            if let pinnedRank {
+                pinnedEntries.append((info, pinnedRank))
             } else {
-                others.append(info)
+                otherEntries.append((info, recRank))
             }
         }
 
-        pinned.sort { lhs, rhs in
-            (pinnedOrder[lhs.id.lowercased()] ?? .max) < (pinnedOrder[rhs.id.lowercased()] ?? .max)
-        }
+        pinnedEntries.sort { $0.rank < $1.rank }
 
-        others.sort { lhs, rhs in
-            let lRec = recommendedOrder[lhs.id.lowercased()]
-            let rRec = recommendedOrder[rhs.id.lowercased()]
-            switch (lRec, rRec) {
+        otherEntries.sort { lhs, rhs in
+            switch (lhs.recRank, rhs.recRank) {
             case let (l?, r?):
-                return l < r
+                l < r
             case (_?, nil):
-                return true
+                true
             case (nil, _?):
-                return false
+                false
             case (nil, nil):
-                return lhs.shortName.localizedCaseInsensitiveCompare(rhs.shortName) == .orderedAscending
+                lhs.info.shortName.localizedCaseInsensitiveCompare(rhs.info.shortName) == .orderedAscending
             }
         }
 
-        return PartitionedModels(pinned: pinned, others: others)
+        return PartitionedModels(
+            pinned: pinnedEntries.map(\.info),
+            others: otherEntries.map(\.info)
+        )
     }
 }

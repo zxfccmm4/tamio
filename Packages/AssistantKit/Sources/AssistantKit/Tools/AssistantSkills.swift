@@ -70,15 +70,26 @@ public nonisolated struct AssistantSkill: Identifiable, Codable, Hashable, Senda
 
 private extension String {
     var xmlEscaped: String {
-        replacingOccurrences(of: "&", with: "&amp;")
+        guard utf8.contains(where: { $0 == 0x26 || $0 == 0x3C || $0 == 0x3E }) else { return self }
+        return replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
+    }
+
+    var xmlAttributeEscaped: String {
+        guard utf8.contains(where: { $0 == 0x26 || $0 == 0x3C || $0 == 0x3E || $0 == 0x22 }) else { return self }
+        return replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
     }
 }
 
 // MARK: - SKILL.md Parser
 
 public nonisolated enum SkillMDParser {
+    private static let nonSlugCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-")).inverted
+
     public struct Parsed: Sendable {
         public var name: String = "Untitled Skill"
         public var description: String = ""
@@ -90,43 +101,70 @@ public nonisolated enum SkillMDParser {
     public static func parse(_ raw: String, defaultCategory: String = "general") -> Parsed {
         var result = Parsed()
         result.category = defaultCategory
-        var content = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        var content = raw.utf8.contains(0x0D)
+            ? raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            : raw
         if content.first == "\u{FEFF}" { content.removeFirst() }
-        let lines = content.components(separatedBy: "\n")
-        guard lines.first?.trimmingCharacters(in: .whitespaces) == "---",
-              let endIdx = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" })
-        else {
+
+        guard let firstNL = content.firstIndex(of: "\n"), content[..<firstNL].trimmingCharacters(in: .whitespaces) == "---" else {
             result.body = content.trimmingCharacters(in: .whitespacesAndNewlines)
             return result
         }
 
-        for line in lines[1 ..< endIdx] {
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-            var value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            if (value.hasPrefix("\"") && value.hasSuffix("\"")) || (value.hasPrefix("'") && value.hasSuffix("'")), value.count >= 2 {
-                value.removeFirst()
-                value.removeLast()
+        var cursor = content.index(after: firstNL)
+        var foundEnd: String.Index?
+        var frontmatterEnd: String.Index?
+        while cursor <= content.endIndex {
+            let lineEnd = content[cursor...].firstIndex(of: "\n") ?? content.endIndex
+            let line = content[cursor ..< lineEnd]
+            if line.trimmingCharacters(in: .whitespaces) == "---" {
+                foundEnd = lineEnd
+                frontmatterEnd = cursor
+                break
             }
-            guard !value.isEmpty else { continue }
-            switch key {
-            case "name": result.name = value
-            case "description": result.description = value
-            case "version": result.version = value
-            case "category": result.category = value.lowercased()
-            default: break
-            }
+            if lineEnd == content.endIndex { break }
+            cursor = content.index(after: lineEnd)
         }
-        if endIdx + 1 < lines.count {
-            result.body = lines[(endIdx + 1)...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard let closingLineEnd = foundEnd, let fmEnd = frontmatterEnd else {
+            result.body = content.trimmingCharacters(in: .whitespacesAndNewlines)
+            return result
+        }
+
+        var fmCursor = content.index(after: firstNL)
+        while fmCursor < fmEnd {
+            let lineEnd = content[fmCursor ..< fmEnd].firstIndex(of: "\n") ?? fmEnd
+            let line = content[fmCursor ..< lineEnd]
+            if let colon = line.firstIndex(of: ":") {
+                let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                var value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                if (value.hasPrefix("\"") && value.hasSuffix("\"")) || (value.hasPrefix("'") && value.hasSuffix("'")), value.count >= 2 {
+                    value.removeFirst()
+                    value.removeLast()
+                }
+                if !value.isEmpty {
+                    switch key {
+                    case "name": result.name = value
+                    case "description": result.description = value
+                    case "version": result.version = value
+                    case "category": result.category = value.lowercased()
+                    default: break
+                    }
+                }
+            }
+            fmCursor = lineEnd < fmEnd ? content.index(after: lineEnd) : fmEnd
+        }
+
+        if closingLineEnd < content.endIndex {
+            let bodyStart = content.index(after: closingLineEnd)
+            result.body = content[bodyStart...].trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return result
     }
 
     public static func slugify(_ name: String) -> String {
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-"))
         let slug = name.lowercased()
-            .components(separatedBy: allowed.inverted)
+            .components(separatedBy: nonSlugCharacters)
             .filter { !$0.isEmpty }
             .joined(separator: "-")
         return slug.isEmpty ? "skill-\(UUID().uuidString.prefix(8).lowercased())" : slug
@@ -170,10 +208,10 @@ public final class AssistantSkillStore {
         defaults: UserDefaults = .standard,
         session: URLSession = .shared
     ) {
-        self.storageKey = "\(storageNamespace).skills.v1"
+        storageKey = "\(storageNamespace).skills.v1"
         self.builtInSkills = builtInSkills
         self.categories = categories.isEmpty ? [.general] : categories
-        self.defaultCategoryID = self.categories[0].id
+        defaultCategoryID = self.categories[0].id
         self.defaults = defaults
         self.session = session
         loadOrSeed()
@@ -342,7 +380,7 @@ public final class AssistantSkillStore {
 
         for skill in enabled where pinnedSkillIDs.contains(skill.id) {
             parts.append("""
-            <active_skill id="\(skill.id)" name="\(skill.name)">
+            <active_skill id="\(skill.id.xmlAttributeEscaped)" name="\(skill.name.xmlAttributeEscaped)">
             \(skill.instructions)
             </active_skill>
             """)

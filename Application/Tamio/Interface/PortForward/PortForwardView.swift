@@ -42,8 +42,7 @@ struct PortForwardView: View {
                 editor = EditorTarget(forward: nil)
             },
             trailingMetrics: .single
-        ) {
-        } trailing: {
+        ) {} trailing: {
             ToolbarAction("Stop All", systemImage: "stop.circle") {
                 for context in backend.container {
                     backend.endSession(withPortForwardID: context.info.id)

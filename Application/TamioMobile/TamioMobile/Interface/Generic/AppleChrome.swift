@@ -44,10 +44,10 @@ extension View {
     }
 
     @ViewBuilder
-    func appleInteractiveGlass<S: Shape, Fallback: ShapeStyle>(
-        in shape: S,
+    func appleInteractiveGlass(
+        in shape: some Shape,
         tint: Color? = nil,
-        fallback: Fallback
+        fallback: some ShapeStyle
     ) -> some View {
         if #available(iOS 26.0, *) {
             if let tint {
@@ -139,7 +139,7 @@ struct CleanRingGauge: View {
     var secondaryFraction: Double = 0
     var lineWidth: CGFloat = 5.5
     var size: CGFloat = 58
-    var centerText: String? = nil
+    var centerText: String?
     var activeColor: Color = .green
     var empty: Bool = false
 

@@ -25,6 +25,7 @@ struct GhostRemoteView: View {
     var body: some View {
         List {
             // MARK: Paired Devices
+
             Section("Paired Devices") {
                 if remoteStore.pairedHosts.isEmpty {
                     Text("No paired devices yet. Enable Remote Access on your Mac or iGhostVT device and pair with its 6-digit code.")
@@ -64,6 +65,7 @@ struct GhostRemoteView: View {
             }
 
             // MARK: Nearby LAN Devices
+
             Section("Nearby on Local Network") {
                 if browser.hosts.isEmpty {
                     HStack(spacing: 10) {
@@ -113,6 +115,7 @@ struct GhostRemoteView: View {
             }
 
             // MARK: Relay Configuration (.vtrpsc)
+
             Section("Relay Server") {
                 if let relay = remoteStore.relay {
                     VStack(alignment: .leading, spacing: 6) {

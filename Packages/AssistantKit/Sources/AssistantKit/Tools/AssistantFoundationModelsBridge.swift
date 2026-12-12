@@ -10,7 +10,7 @@
 
 import Foundation
 #if canImport(FoundationModels)
-import FoundationModels
+    import FoundationModels
 #endif
 
 // MARK: - JSON Schema Sanitizer for FoundationModels GenerationSchema
@@ -194,62 +194,62 @@ public nonisolated enum AssistantFoundationModelsSchemaSanitizer {
 // MARK: - FoundationModels.Tool Proxy (macOS 26+ / iOS 26+)
 
 #if canImport(FoundationModels)
-@available(macOS 26.0, iOS 26.0, *)
-public enum AssistantFoundationModelsBridgeError: Error, Sendable {
-    case agentModeUpgradeRequested(reason: String)
-}
-
-@available(macOS 26.0, iOS 26.0, *)
-public struct AssistantFoundationModelsToolProxy: FoundationModels.Tool, @unchecked Sendable {
-    public let name: String
-    public let description: String
-    public let parameters: GenerationSchema
-
-    private let executor: @Sendable (LLMToolCall) async throws -> String
-
-    public init(
-        schema: LLMToolSchema,
-        executor: @escaping @Sendable (LLMToolCall) async throws -> String
-    ) throws {
-        self.name = schema.name
-        self.description = schema.description.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.parameters = try Self.makeGenerationSchema(from: schema)
-        self.executor = executor
+    @available(macOS 26.0, iOS 26.0, *)
+    public enum AssistantFoundationModelsBridgeError: Error, Sendable {
+        case agentModeUpgradeRequested(reason: String)
     }
 
-    public func call(arguments: GeneratedContent) async throws -> String {
-        let call = LLMToolCall(
-            id: "fm_\(UUID().uuidString.prefix(8))",
-            name: name,
-            argumentsJSON: arguments.jsonString
-        )
-        return try await executor(call)
-    }
+    @available(macOS 26.0, iOS 26.0, *)
+    public struct AssistantFoundationModelsToolProxy: FoundationModels.Tool, @unchecked Sendable {
+        public let name: String
+        public let description: String
+        public let parameters: GenerationSchema
 
-    public static func makeGenerationSchema(from schema: LLMToolSchema) throws -> GenerationSchema {
-        let sanitized = AssistantFoundationModelsSchemaSanitizer.sanitize(
-            schema.inputSchemaObject(),
-            rootTitle: "\(schema.name)_Arguments"
-        )
-        let data = try JSONSerialization.data(withJSONObject: sanitized, options: [.sortedKeys])
-        return try JSONDecoder().decode(GenerationSchema.self, from: data)
-    }
+        private let executor: @Sendable (LLMToolCall) async throws -> String
 
-    /// Converts every convertible schema in `toolSet` into a `FoundationModels.Tool` proxy.
-    /// Individual incompatible schemas are skipped gracefully so remaining tools still work.
-    public static func makeProxies(
-        from toolSet: AssistantToolSet,
-        excludingNames existingNames: Set<String> = [],
-        executor: @escaping @Sendable (LLMToolCall) async throws -> String
-    ) -> [any FoundationModels.Tool] {
-        var proxies: [any FoundationModels.Tool] = []
-        for schema in toolSet.schemas {
-            guard !existingNames.contains(schema.name.lowercased()) else { continue }
-            if let proxy = try? AssistantFoundationModelsToolProxy(schema: schema, executor: executor) {
-                proxies.append(proxy)
-            }
+        public init(
+            schema: LLMToolSchema,
+            executor: @escaping @Sendable (LLMToolCall) async throws -> String
+        ) throws {
+            name = schema.name
+            description = schema.description.trimmingCharacters(in: .whitespacesAndNewlines)
+            parameters = try Self.makeGenerationSchema(from: schema)
+            self.executor = executor
         }
-        return proxies
+
+        public func call(arguments: GeneratedContent) async throws -> String {
+            let call = LLMToolCall(
+                id: "fm_\(UUID().uuidString.prefix(8))",
+                name: name,
+                argumentsJSON: arguments.jsonString
+            )
+            return try await executor(call)
+        }
+
+        public static func makeGenerationSchema(from schema: LLMToolSchema) throws -> GenerationSchema {
+            let sanitized = AssistantFoundationModelsSchemaSanitizer.sanitize(
+                schema.inputSchemaObject(),
+                rootTitle: "\(schema.name)_Arguments"
+            )
+            let data = try JSONSerialization.data(withJSONObject: sanitized, options: [.sortedKeys])
+            return try JSONDecoder().decode(GenerationSchema.self, from: data)
+        }
+
+        /// Converts every convertible schema in `toolSet` into a `FoundationModels.Tool` proxy.
+        /// Individual incompatible schemas are skipped gracefully so remaining tools still work.
+        public static func makeProxies(
+            from toolSet: AssistantToolSet,
+            excludingNames existingNames: Set<String> = [],
+            executor: @escaping @Sendable (LLMToolCall) async throws -> String
+        ) -> [any FoundationModels.Tool] {
+            var proxies: [any FoundationModels.Tool] = []
+            for schema in toolSet.schemas {
+                guard !existingNames.contains(schema.name.lowercased()) else { continue }
+                if let proxy = try? AssistantFoundationModelsToolProxy(schema: schema, executor: executor) {
+                    proxies.append(proxy)
+                }
+            }
+            return proxies
+        }
     }
-}
 #endif

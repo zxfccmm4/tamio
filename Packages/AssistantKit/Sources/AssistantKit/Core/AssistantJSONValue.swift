@@ -19,11 +19,11 @@ public nonisolated enum AssistantJSONValue: Codable, Equatable, Hashable, Sendab
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         if container.decodeNil() { self = .null }
+        else if let value = try? container.decode(String.self) { self = .string(value) }
         else if let value = try? container.decode(Bool.self) { self = .bool(value) }
         else if let value = try? container.decode(Double.self) { self = .number(value) }
-        else if let value = try? container.decode(String.self) { self = .string(value) }
-        else if let value = try? container.decode([AssistantJSONValue].self) { self = .array(value) }
-        else { self = .object(try container.decode([String: AssistantJSONValue].self)) }
+        else if let value = try? container.decode([String: AssistantJSONValue].self) { self = .object(value) }
+        else { self = try .array(container.decode([AssistantJSONValue].self)) }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -34,7 +34,7 @@ public nonisolated enum AssistantJSONValue: Codable, Equatable, Hashable, Sendab
         case let .bool(value):
             try container.encode(value)
         case let .number(value):
-            if value.rounded() == value, abs(value) < 1e15 {
+            if value.isFinite, value.rounded() == value, abs(value) < 1e15 {
                 try container.encode(Int64(value))
             } else {
                 try container.encode(value)
@@ -56,14 +56,22 @@ public nonisolated enum AssistantJSONValue: Codable, Equatable, Hashable, Sendab
     public var string: String? {
         switch self {
         case let .string(value): return value
-        case let .number(value): return value.rounded() == value ? String(Int64(value)) : String(value)
+        case let .number(value):
+            if value.isFinite, value.rounded() == value, abs(value) < 1e15 {
+                return String(Int64(value))
+            }
+            return String(value)
         default: return nil
         }
     }
 
     public var int: Int? {
         switch self {
-        case let .number(value): return Int(value)
+        case let .number(value):
+            guard value.isFinite, value >= Double(Int.min), value < 9_223_372_036_854_775_808.0 else {
+                return nil
+            }
+            return Int(value)
         case let .string(value): return Int(value)
         default: return nil
         }
@@ -90,7 +98,7 @@ public nonisolated enum AssistantJSONValue: Codable, Equatable, Hashable, Sendab
         return string.map { [$0] } ?? []
     }
 
-    public static func from<T: Encodable>(_ value: T) -> AssistantJSONValue {
+    public static func from(_ value: some Encodable) -> AssistantJSONValue {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(value),

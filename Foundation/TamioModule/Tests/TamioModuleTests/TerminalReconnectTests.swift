@@ -58,9 +58,9 @@
             """.write(toFile: path("sshd_config"), atomically: true, encoding: .utf8)
             try startSSHD()
 
-            identity = RDIdentity(privateKey: try String(contentsOfFile: path("user"), encoding: .utf8),
-                                  publicKey: try String(contentsOfFile: path("user.pub"), encoding: .utf8),
-                                  authenticAutomatically: false)
+            identity = try RDIdentity(privateKey: String(contentsOfFile: path("user"), encoding: .utf8),
+                                      publicKey: String(contentsOfFile: path("user.pub"), encoding: .utf8),
+                                      authenticAutomatically: false)
             identity.name = "reconnect-test"
             machine = RDMachine(remoteAddress: "127.0.0.1", remotePort: String(port), name: "reconnect-test")
             machine.username = NSUserName()

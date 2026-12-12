@@ -38,8 +38,7 @@ public extension SPIndicatorIconPreset {
     func createView() -> UIView {
         switch self {
         case .done:
-            let view = SPIndicatorIconDoneView()
-            return view
+            return SPIndicatorIconDoneView()
         case .error:
             let view = SPIndicatorIconErrorView()
             view.tintColor = UIColor.systemRed
@@ -53,9 +52,9 @@ public extension SPIndicatorIconPreset {
 
     func getHaptic() -> SPIndicatorHaptic {
         switch self {
-        case .error: return .error
-        case .done: return .success
-        case .custom: return .success
+        case .error: .error
+        case .done: .success
+        case .custom: .success
         }
     }
 }
@@ -79,8 +78,7 @@ public extension SPIndicatorLayout {
     }
 
     static func message() -> SPIndicatorLayout {
-        let layout = SPIndicatorLayout()
-        return layout
+        SPIndicatorLayout()
     }
 
     convenience init(for preset: SPIndicatorIconPreset) {

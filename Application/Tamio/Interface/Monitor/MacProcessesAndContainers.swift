@@ -15,7 +15,7 @@ import TamioModule
 // MARK: - Processes Tab
 
 struct MacProcessesTab: View {
-    @ObservedObject var session: MonitorSession
+    let session: MonitorSession
 
     struct ProcessRow: Identifiable, Hashable {
         let id: Int
@@ -33,7 +33,6 @@ struct MacProcessesTab: View {
     @State private var search = ""
     @State private var sort: SortKey = .cpu
     @State private var loading = false
-    @State private var hoveredPID: Int?
     @State private var actionToast: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -95,58 +94,8 @@ struct MacProcessesTab: View {
                 } else {
                     LazyVStack(spacing: 0) {
                         ForEach(displayed.prefix(80)) { row in
-                            let isRowHovered = hoveredPID == row.id
-                            HStack(spacing: 10) {
-                                Text("\(row.id)")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.rxInkSecondary)
-                                    .frame(width: 64, alignment: .leading)
-                                Text(row.user)
-                                    .font(.caption)
-                                    .foregroundStyle(.rxInkSecondary)
-                                    .lineLimit(1)
-                                    .frame(width: 84, alignment: .leading)
-
-                                VStack(alignment: .trailing, spacing: 3) {
-                                    Text(String(format: "%.1f%%", row.cpu))
-                                        .font(.caption.weight(.medium).monospacedDigit())
-                                        .foregroundStyle(row.cpu >= 50 ? .orange : .rxInk)
-                                        .contentTransition(.numericText())
-                                    UsageBar(fraction: min(1, row.cpu / 100), color: row.cpu >= 50 ? .rxWarning : .rxAccent, height: 3)
-                                }
-                                .frame(width: 58, alignment: .trailing)
-
-                                VStack(alignment: .trailing, spacing: 3) {
-                                    Text(String(format: "%.1f%%", row.mem))
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.rxInkSecondary)
-                                        .contentTransition(.numericText())
-                                    UsageBar(fraction: min(1, row.mem / 100), color: .rxSeries2, height: 3)
-                                }
-                                .frame(width: 58, alignment: .trailing)
-
-                                Text(row.command)
-                                    .font(.caption.monospaced())
-                                    .lineLimit(1)
-                                    .help(row.command)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                Menu {
-                                    Button("Send SIGTERM (kill)") { Task { await signal(pid: row.id, force: false) } }
-                                    Button("Force Kill (kill -9)", role: .destructive) { Task { await signal(pid: row.id, force: true) } }
-                                } label: {
-                                    Image(systemName: "ellipsis.circle")
-                                        .foregroundStyle(isRowHovered ? .rxInk : .rxInkSecondary)
-                                }
-                                .menuStyle(.borderlessButton)
-                                .frame(width: 72, alignment: .trailing)
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(isRowHovered ? Color.rxRowHover.opacity(0.65) : Color.clear, in: Rectangle())
-                            .onHover { hovering in
-                                withAnimation(.easeOut(duration: 0.12)) {
-                                    hoveredPID = hovering ? row.id : (hoveredPID == row.id ? nil : hoveredPID)
-                                }
+                            MacProcessRowView(row: row) { force in
+                                Task { await signal(pid: row.id, force: force) }
                             }
                             Divider().opacity(0.35)
                         }
@@ -209,10 +158,123 @@ struct MacProcessesTab: View {
     }
 }
 
+// MARK: - Isolated Row Views (keeps hover redraws local to one row)
+
+private struct MacProcessRowView: View {
+    let row: MacProcessesTab.ProcessRow
+    let onSignal: (_ force: Bool) -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("\(row.id)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.rxInkSecondary)
+                .frame(width: 64, alignment: .leading)
+            Text(row.user)
+                .font(.caption)
+                .foregroundStyle(.rxInkSecondary)
+                .lineLimit(1)
+                .frame(width: 84, alignment: .leading)
+
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(String(format: "%.1f%%", row.cpu))
+                    .font(.caption.weight(.medium).monospacedDigit())
+                    .foregroundStyle(row.cpu >= 50 ? .orange : .rxInk)
+                    .contentTransition(.numericText())
+                UsageBar(fraction: min(1, row.cpu / 100), color: row.cpu >= 50 ? .rxWarning : .rxAccent, height: 3)
+            }
+            .frame(width: 58, alignment: .trailing)
+
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(String(format: "%.1f%%", row.mem))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.rxInkSecondary)
+                    .contentTransition(.numericText())
+                UsageBar(fraction: min(1, row.mem / 100), color: .rxSeries2, height: 3)
+            }
+            .frame(width: 58, alignment: .trailing)
+
+            Text(row.command)
+                .font(.caption.monospaced())
+                .lineLimit(1)
+                .help(row.command)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Menu {
+                Button("Send SIGTERM (kill)") { onSignal(false) }
+                Button("Force Kill (kill -9)", role: .destructive) { onSignal(true) }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .foregroundStyle(isHovered ? .rxInk : .rxInkSecondary)
+            }
+            .menuStyle(.borderlessButton)
+            .frame(width: 72, alignment: .trailing)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(isHovered ? Color.rxRowHover.opacity(0.65) : Color.clear, in: Rectangle())
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                isHovered = hovering
+            }
+        }
+    }
+}
+
+private struct MacContainerRowView: View {
+    let item: MacContainersTab.ContainerRow
+    let index: Int
+    let isBusy: Bool
+    let onAction: (String) -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        let running = item.state.lowercased() == "running"
+        HStack(spacing: 12) {
+            RXLivePulseDot(color: running ? .green : .orange, size: 8, isActive: running)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name)
+                    .font(.rxBodyStrong)
+                Text("\(item.image) · \(item.status)")
+                    .font(.caption)
+                    .foregroundStyle(.rxInkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            if isBusy {
+                ProgressView()
+                    .controlSize(.small)
+                    .padding(.horizontal, 8)
+            } else if running {
+                Button("Restart") { onAction("restart") }
+                    .buttonStyle(.rx)
+                Button("Stop") { onAction("stop") }
+                    .buttonStyle(.rx)
+            } else {
+                Button("Start") { onAction("start") }
+                    .buttonStyle(.rxPrimary)
+            }
+        }
+        .padding(12)
+        .rxCard()
+        .overlay(
+            RoundedRectangle(cornerRadius: RX.Radius.card, style: .continuous)
+                .strokeBorder(isHovered ? (running ? Color.green.opacity(0.32) : Color.orange.opacity(0.32)) : Color.clear, lineWidth: 1)
+                .allowsHitTesting(false)
+        )
+        .rxRise(index)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.14)) {
+                isHovered = hovering
+            }
+        }
+    }
+}
+
 // MARK: - Docker Containers Tab
 
 struct MacContainersTab: View {
-    @ObservedObject var session: MonitorSession
+    let session: MonitorSession
 
     struct ContainerRow: Identifiable, Hashable {
         let id: String
@@ -226,7 +288,6 @@ struct MacContainersTab: View {
     @State private var loading = false
     @State private var unavailable = false
     @State private var busyIDs: Set<String> = []
-    @State private var hoveredID: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -262,46 +323,12 @@ struct MacContainersTab: View {
             } else {
                 LazyVStack(spacing: 10) {
                     ForEach(Array(containers.enumerated()), id: \.element.id) { index, item in
-                        let running = item.state.lowercased() == "running"
-                        let isBusy = busyIDs.contains(item.id)
-                        let isHovered = hoveredID == item.id
-                        HStack(spacing: 12) {
-                            RXLivePulseDot(color: running ? .green : .orange, size: 8, isActive: running)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name)
-                                    .font(.rxBodyStrong)
-                                Text("\(item.image) · \(item.status)")
-                                    .font(.caption)
-                                    .foregroundStyle(.rxInkSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer()
-                            if isBusy {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .padding(.horizontal, 8)
-                            } else if running {
-                                Button("Restart") { Task { await runDocker("restart", id: item.id) } }
-                                    .buttonStyle(.rx)
-                                Button("Stop") { Task { await runDocker("stop", id: item.id) } }
-                                    .buttonStyle(.rx)
-                            } else {
-                                Button("Start") { Task { await runDocker("start", id: item.id) } }
-                                    .buttonStyle(.rxPrimary)
-                            }
-                        }
-                        .padding(12)
-                        .rxCard()
-                        .overlay(
-                            RoundedRectangle(cornerRadius: RX.Radius.card, style: .continuous)
-                                .strokeBorder(isHovered ? (running ? Color.green.opacity(0.32) : Color.orange.opacity(0.32)) : Color.clear, lineWidth: 1)
-                                .allowsHitTesting(false)
-                        )
-                        .rxRise(index)
-                        .onHover { hovering in
-                            withAnimation(.easeOut(duration: 0.14)) {
-                                hoveredID = hovering ? item.id : (hoveredID == item.id ? nil : hoveredID)
-                            }
+                        MacContainerRowView(
+                            item: item,
+                            index: index,
+                            isBusy: busyIDs.contains(item.id)
+                        ) { action in
+                            Task { await runDocker(action, id: item.id) }
                         }
                     }
                 }

@@ -10,10 +10,10 @@
 //
 
 import MachineStatusView
+import SwiftUI
 import TamioAssistant
 import TamioDesign
 import TamioModule
-import SwiftUI
 
 struct SidebarView: View {
     @EnvironmentObject var store: TamioStore
@@ -139,8 +139,8 @@ struct SidebarView: View {
     /// A session row's name: the server's, or the Quick Connect command's.
     private func ownerTitle(_ owner: SessionOwner) -> String {
         switch owner {
-        case let .server(id): return store.machineGroup[id].name
-        case let .command(id): return terminals.sessionContexts.first { $0.id == id }?.displayName ?? String(localized: "Terminal")
+        case let .server(id): store.machineGroup[id].name
+        case let .command(id): terminals.sessionContexts.first { $0.id == id }?.displayName ?? String(localized: "Terminal")
         }
     }
 
@@ -180,9 +180,9 @@ struct SidebarMetrics: Equatable {
     /// "Sidebar icon size" in System Settings › Appearance.
     static var current: SidebarMetrics {
         switch UserDefaults.standard.integer(forKey: "NSTableViewDefaultSizeMode") {
-        case 1: return .small
-        case 3: return .large
-        default: return .medium
+        case 1: .small
+        case 3: .large
+        default: .medium
         }
     }
 }
@@ -236,10 +236,10 @@ private struct SidebarRow<Label: View>: View {
     }
 }
 
-extension View {
+private extension View {
     /// The whole row as the hit area, so a context menu attached after this
     /// opens from a right-click anywhere on the row, not only on its text.
-    fileprivate func sidebarRowShape(_ metrics: SidebarMetrics) -> some View {
+    func sidebarRowShape(_ metrics: SidebarMetrics) -> some View {
         frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: metrics.rowHeight)
             .contentShape(Rectangle())
@@ -383,7 +383,7 @@ private struct OwnerSidebarRow: View {
         switch owner {
         case let .server(id):
             let machine = store.machineGroup[id]
-            return [machine.countryFlag, machine.name].compactMap { $0 }.joined(separator: " ")
+            return [machine.countryFlag, machine.name].compactMap(\.self).joined(separator: " ")
         case let .command(id):
             return terminals.sessionContexts.first { $0.id == id }?.displayName ?? String(localized: "Terminal")
         }
@@ -393,8 +393,8 @@ private struct OwnerSidebarRow: View {
         ServerTool.allCases.filter { tool in
             routes.contains { route in
                 switch (tool, route) {
-                case (.terminal, .terminal), (.files, .transfer), (.monitor, .monitor): return true
-                default: return false
+                case (.terminal, .terminal), (.files, .transfer), (.monitor, .monitor): true
+                default: false
                 }
             }
         }

@@ -30,8 +30,8 @@ struct SyncDocument: Codable, Sendable {
 }
 
 extension SyncDocument {
-    // A document from a version that synced fewer kinds has no entry for
-    // the others.
+    /// A document from a version that synced fewer kinds has no entry for
+    /// the others.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         machines = try container.decodeIfPresent([String: Entry<RDMachine>].self, forKey: .machines) ?? [:]
@@ -197,11 +197,31 @@ enum SyncMerge {
         var dirty = false
     }
 
-    static func digest<Value: SyncItem>(_ value: Value) -> String {
+    private static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+
+    private static func makeDigestEncoder() -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
+        return encoder
+    }
+
+    private static func hexEncode(_ digest: SHA256.Digest) -> String {
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(SHA256.Digest.byteCount * 2)
+        for byte in digest {
+            bytes.append(hexDigits[Int(byte >> 4)])
+            bytes.append(hexDigits[Int(byte & 0x0F)])
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    static func digest(_ value: some SyncItem) -> String {
+        digest(value, using: makeDigestEncoder())
+    }
+
+    private static func digest(_ value: some SyncItem, using encoder: JSONEncoder) -> String {
         let data = (try? encoder.encode(value.content)) ?? Data()
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return hexEncode(SHA256.hash(data: data))
     }
 
     static func reconcile<Value: SyncItem>(
@@ -210,7 +230,9 @@ enum SyncMerge {
         remote: [String: SyncDocument.Entry<Value>],
         now: Date
     ) -> Result<Value> {
+        let encoder = makeDigestEncoder()
         var items: [String: Value] = [:]
+        items.reserveCapacity(local.count)
         for value in local { items[value.id.uuidString] = value }
 
         // What changed here since the last sync: edited or new items, and
@@ -221,7 +243,7 @@ enum SyncMerge {
             return max(now, stamp.modified.addingTimeInterval(0.001))
         }
         for (id, value) in items {
-            let digest = digest(value)
+            let digest = digest(value, using: encoder)
             guard let known = state[id] else {
                 // Never synced from here (sync was just turned on): what is
                 // stored stands. Only an item the store lacks is new.
@@ -250,7 +272,7 @@ enum SyncMerge {
                 result.entries[id] = .init(modified: mine.modified, value: items[id])
                 result.dirty = true
             case let (mine, theirs?):
-                let theirDigest = theirs.value.map(digest)
+                let theirDigest = theirs.value.map { digest($0, using: encoder) }
                 guard let mine else {
                     adopt(theirs, id, theirDigest, &items, &state, &result)
                     continue

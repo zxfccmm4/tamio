@@ -229,41 +229,39 @@ struct ServerMenuItems: View {
     @Environment(\.serverActions) private var actions
 
     var body: some View {
-        Group {
-            if includesTools {
-                Button { actions.openTerminal(machine) } label: {
-                    Label("Open Terminal", systemImage: "terminal")
-                }
-                Button { actions.openFiles(machine) } label: {
-                    Label("Open Files", systemImage: "folder")
-                }
-                Button { actions.openMonitor(machine) } label: {
-                    Label("Open Monitor", systemImage: "waveform.path.ecg")
-                }
+        if includesTools {
+            Button { actions.openTerminal(machine) } label: {
+                Label("Open Terminal", systemImage: "terminal")
             }
-            Button { TerminalManager.shared.begin(for: machine, force: true) } label: {
-                Label("New Terminal", systemImage: "plus.rectangle")
+            Button { actions.openFiles(machine) } label: {
+                Label("Open Files", systemImage: "folder")
             }
-            Divider()
-            Button { actions.edit(machine) } label: {
-                Label("Edit…", systemImage: "pencil")
+            Button { actions.openMonitor(machine) } label: {
+                Label("Open Monitor", systemImage: "waveform.path.ecg")
             }
-            Button { ServerActions.duplicate(machine) } label: {
-                Label("Duplicate", systemImage: "plus.square.on.square")
-            }
-            Button { ServerActions.copyAddress(machine) } label: {
-                Label("Copy Address", systemImage: "doc.on.doc")
-            }
-            Button { ServerActions.copyCommand(machine) } label: {
-                Label("Copy SSH Command", systemImage: "chevron.left.forwardslash.chevron.right")
-            }
-            Button { ServerActions.forgetHostKey(machine) } label: {
-                Label("Forget Host Key…", systemImage: "key.slash")
-            }
-            Divider()
-            Button(role: .destructive) { ServerActions.delete([machine]) } label: {
-                Label("Delete…", systemImage: "trash")
-            }
+        }
+        Button { TerminalManager.shared.begin(for: machine, force: true) } label: {
+            Label("New Terminal", systemImage: "plus.rectangle")
+        }
+        Divider()
+        Button { actions.edit(machine) } label: {
+            Label("Edit…", systemImage: "pencil")
+        }
+        Button { ServerActions.duplicate(machine) } label: {
+            Label("Duplicate", systemImage: "plus.square.on.square")
+        }
+        Button { ServerActions.copyAddress(machine) } label: {
+            Label("Copy Address", systemImage: "doc.on.doc")
+        }
+        Button { ServerActions.copyCommand(machine) } label: {
+            Label("Copy SSH Command", systemImage: "chevron.left.forwardslash.chevron.right")
+        }
+        Button { ServerActions.forgetHostKey(machine) } label: {
+            Label("Forget Host Key…", systemImage: "key.slash")
+        }
+        Divider()
+        Button(role: .destructive) { ServerActions.delete([machine]) } label: {
+            Label("Delete…", systemImage: "trash")
         }
     }
 }
@@ -405,8 +403,9 @@ enum ServerActions {
     }
 }
 
+@MainActor
 extension ServerActionHandlers {
-    @MainActor static var ios: ServerActionHandlers {
+    static var ios: ServerActionHandlers {
         ServerActionHandlers(
             openTerminal: { TerminalManager.shared.begin(for: $0) },
             openTerminalRunning: { TerminalManager.shared.begin(for: $0, running: $1) },

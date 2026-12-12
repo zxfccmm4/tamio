@@ -5,8 +5,8 @@
 //  Created by Lakr Aream on 2022/2/9.
 //
 
-import TamioModule
 import SPIndicator
+import TamioModule
 import UIKit
 
 extension UIBridge {

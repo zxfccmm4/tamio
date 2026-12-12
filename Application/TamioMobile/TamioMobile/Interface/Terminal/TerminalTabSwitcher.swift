@@ -26,9 +26,9 @@ struct TerminalFloatingBar: View {
     let onToggleFind: () -> Void
     let onOpenSnippets: () -> Void
     let onOpenSwitcher: () -> Void
-    var onOpenThemes: (() -> Void)? = nil
-    var onToggleLock: (() -> Void)? = nil
-    var onOpenKeyboardEditor: (() -> Void)? = nil
+    var onOpenThemes: (() -> Void)?
+    var onToggleLock: (() -> Void)?
+    var onOpenKeyboardEditor: (() -> Void)?
 
     @State private var dragOffset: CGFloat = 0
 

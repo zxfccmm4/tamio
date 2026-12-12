@@ -57,7 +57,7 @@ public extension RDGroup {
     mutating func delete(_ value: Item.ID) {
         let index = items
             .firstIndex { $0.id == value }
-        if let index = index {
+        if let index {
             items.remove(at: index)
         }
     }

@@ -1,5 +1,5 @@
-import TamioDesign
 import SwiftUI
+import TamioDesign
 
 /// Rows the app supplies for a group in `ConfigLayout` (General, Connection,
 /// About), so its preferences share Settings without coupling this package to
@@ -9,7 +9,7 @@ public struct ConfigHostSettingsSection: Identifiable {
     let keywords: String
     let content: AnyView
 
-    @MainActor public init<Content: View>(id: String, keywords: String, @ViewBuilder content: () -> Content) {
+    @MainActor public init(id: String, keywords: String, @ViewBuilder content: () -> some View) {
         self.id = id
         self.keywords = keywords
         self.content = AnyView(content())
@@ -48,8 +48,8 @@ public struct GhosttyConfigurationView: View {
             category.groups.contains { group in
                 group.items.contains { item in
                     switch item {
-                    case let .setting(key): return ConfigCatalog.shared.setting(key: key) != nil
-                    case let .host(id): return hostSections[id] != nil
+                    case let .setting(key): ConfigCatalog.shared.setting(key: key) != nil
+                    case let .host(id): hostSections[id] != nil
                     }
                 }
             }
@@ -106,57 +106,57 @@ public struct GhosttyConfigurationView: View {
     }
 
     #if os(macOS) || targetEnvironment(macCatalyst)
-    /// macOS: a category column beside the selected category, with the live
-    /// preview beside or above it.
-    private var columns: some View {
-        HStack(spacing: 0) {
-            ConfigCategoryColumn(categories: categories, navigation: navigation, model: model, search: $search)
-                .frame(width: 216)
-            VStack(spacing: 0) {
-                HStack(alignment: .top, spacing: RX.Space.s4) {
-                    content
-                        .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
-                    ConfigPreviewBeside(
-                        categories: categories, navigation: navigation, model: model,
-                        visible: active && showPreview && previewBeside && search.isEmpty
-                    )
+        /// macOS: a category column beside the selected category, with the live
+        /// preview beside or above it.
+        private var columns: some View {
+            HStack(spacing: 0) {
+                ConfigCategoryColumn(categories: categories, navigation: navigation, model: model, search: $search)
+                    .frame(width: 216)
+                VStack(spacing: 0) {
+                    HStack(alignment: .top, spacing: RX.Space.s4) {
+                        content
+                            .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
+                        ConfigPreviewBeside(
+                            categories: categories, navigation: navigation, model: model,
+                            visible: active && showPreview && previewBeside && search.isEmpty
+                        )
+                    }
+                    ConfigErrorBar(model: model)
                 }
-                ConfigErrorBar(model: model)
+                .readWidth($detailWidth)
             }
-            .readWidth($detailWidth)
-        }
-        // Embedded in Tamio, the window material is drawn behind every page.
-        .background {
-            if !embedded { RXWindowBackground().ignoresSafeArea() }
-        }
-        .rxClearToolbar()
-        // Only search in the toolbar: undo, redo and reset are on the page,
-        // beside its title, where they apply.
-        .configSearch(text: $search, active: active)
-        .onAppear {
-            installApplyHandler()
-            #if DEBUG
-                if let text = ProcessInfo.processInfo.environment["TAMIO_PREVIEW_SEARCH"] { search = text }
-                if ProcessInfo.processInfo.environment["TAMIO_PREVIEW_PREVIEW"] != nil { showPreview = true }
-            #endif
-            if !categories.contains(where: { $0.id == navigation.selection }) {
-                navigation.go(categories.first?.id ?? "text")
+            // Embedded in Tamio, the window material is drawn behind every page.
+            .background {
+                if !embedded { RXWindowBackground().ignoresSafeArea() }
             }
-            pageState.previewAbove = active && showPreview && !previewBeside
-        }
-        .onChange(of: active && showPreview && !previewBeside) { pageState.previewAbove = $0 }
-        // Settings stays in the window; a search left behind would cover the
-        // category it is next opened at.
-        .onChange(of: active) {
-            if !$0 {
-                search = ""
-                model.flushPendingSave()
+            .rxClearToolbar()
+            // Only search in the toolbar: undo, redo and reset are on the page,
+            // beside its title, where they apply.
+            .configSearch(text: $search, active: active)
+            .onAppear {
+                installApplyHandler()
+                #if DEBUG
+                    if let text = ProcessInfo.processInfo.environment["TAMIO_PREVIEW_SEARCH"] { search = text }
+                    if ProcessInfo.processInfo.environment["TAMIO_PREVIEW_PREVIEW"] != nil { showPreview = true }
+                #endif
+                if !categories.contains(where: { $0.id == navigation.selection }) {
+                    navigation.go(categories.first?.id ?? "text")
+                }
+                pageState.previewAbove = active && showPreview && !previewBeside
             }
+            .onChange(of: active && showPreview && !previewBeside) { pageState.previewAbove = $0 }
+            // Settings stays in the window; a search left behind would cover the
+            // category it is next opened at.
+            .onChange(of: active) {
+                if !$0 {
+                    search = ""
+                    model.flushPendingSave()
+                }
+            }
+            .onDisappear { model.flushPendingSave() }
+            .animation(.easeOut(duration: 0.18), value: search.isEmpty)
+            .frame(minWidth: embedded ? 700 : 960, minHeight: 560)
         }
-        .onDisappear { model.flushPendingSave() }
-        .animation(.easeOut(duration: 0.18), value: search.isEmpty)
-        .frame(minWidth: embedded ? 700 : 960, minHeight: 560)
-    }
     #endif
 
     /// One category's groups as cards: the iOS page pushed from the category list.
@@ -211,10 +211,10 @@ public struct GhosttyConfigurationView: View {
                     categories: categories, navigation: navigation, hostSections: hostSections, model: model,
                     previewAbove: pageState.previewAbove, jump: pageState.jump, active: active
                 )
-                    .ignoresSafeArea(.container, edges: .vertical)
-                    .opacity(search.isEmpty ? 1 : 0)
-                    .allowsHitTesting(search.isEmpty)
-                    .accessibilityHidden(!search.isEmpty)
+                .ignoresSafeArea(.container, edges: .vertical)
+                .opacity(search.isEmpty ? 1 : 0)
+                .allowsHitTesting(search.isEmpty)
+                .accessibilityHidden(!search.isEmpty)
                 if !search.isEmpty {
                     searchContent
                 }
@@ -291,7 +291,7 @@ public struct GhosttyConfigurationView: View {
                         }
                     }
                 }
-                if settings.isEmpty && hosts.isEmpty {
+                if settings.isEmpty, hosts.isEmpty {
                     EmptyStateView(String(format: ConfigLayout.tr("search.no_match", default: "No settings match “%@”"), search), systemImage: "magnifyingglass")
                         .rxCard()
                 }
@@ -304,11 +304,11 @@ public struct GhosttyConfigurationView: View {
 
     private func searchSubtitle(_ count: Int) -> String {
         if count == 0 {
-            return ConfigLayout.tr("search.nothing_found", default: "Nothing found")
+            ConfigLayout.tr("search.nothing_found", default: "Nothing found")
         } else if count == 1 {
-            return String(format: ConfigLayout.tr("search.matches_single", default: "1 match for “%@”"), search)
+            String(format: ConfigLayout.tr("search.matches_single", default: "1 match for “%@”"), search)
         } else {
-            return String(format: ConfigLayout.tr("search.matches_multiple", default: "%d matches for “%@”"), count, search)
+            String(format: ConfigLayout.tr("search.matches_multiple", default: "%d matches for “%@”"), count, search)
         }
     }
 
@@ -578,27 +578,27 @@ public struct GhosttyConfigurationView: View {
 #endif
 
 #if os(macOS)
-private extension View {
-    /// Search in the window toolbar, only while Settings is the page on
-    /// screen: Settings stays mounted out of sight. Tamio's own field, plain
-    /// like the rest of the toolbar, with no capsule around it.
-    @ViewBuilder
-    func configSearch(text: Binding<String>, active: Bool) -> some View {
-        let field = RXSearchField(ConfigLayout.tr("search.prompt", default: "Search settings"), text: text, width: 200)
-        if #available(macOS 26.0, *) {
-            rxPlainToolbar {
-                if active {
-                    ToolbarSpacer(.flexible)
-                    ToolbarItem(placement: .primaryAction) { field }
+    private extension View {
+        /// Search in the window toolbar, only while Settings is the page on
+        /// screen: Settings stays mounted out of sight. Tamio's own field, plain
+        /// like the rest of the toolbar, with no capsule around it.
+        @ViewBuilder
+        func configSearch(text: Binding<String>, active: Bool) -> some View {
+            let field = RXSearchField(ConfigLayout.tr("search.prompt", default: "Search settings"), text: text, width: 200)
+            if #available(macOS 26.0, *) {
+                rxPlainToolbar {
+                    if active {
+                        ToolbarSpacer(.flexible)
+                        ToolbarItem(placement: .primaryAction) { field }
+                    }
                 }
-            }
-        } else {
-            rxPlainToolbar {
-                if active {
-                    ToolbarItem(placement: .primaryAction) { field }
+            } else {
+                rxPlainToolbar {
+                    if active {
+                        ToolbarItem(placement: .primaryAction) { field }
+                    }
                 }
             }
         }
     }
-}
 #endif

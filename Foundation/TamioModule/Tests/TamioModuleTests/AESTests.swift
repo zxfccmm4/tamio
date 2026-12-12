@@ -3,8 +3,8 @@
 //  TamioModuleTests
 //
 
-@testable import TamioModule
 import CommonCrypto
+@testable import TamioModule
 import XCTest
 
 final class AESTests: XCTestCase {

@@ -1,5 +1,5 @@
 //
-//  ServerInfo.swift
+//  ServerStatusInfo.swift
 //  Tamio
 //
 //  Created by Lakr Aream on 2022/2/12.
@@ -63,8 +63,13 @@ public class ServerStatus: ObservableObject, Equatable {
     static let sectionMarkerSuffix = ">>>"
 
     /// `nvidia-smi` stays a command of its own: it is slow and missing on
-    /// most machines, and its failure must not cost the other sections.
-    static let graphicsScript = "nvidia-smi -q -x | tr -d \"[\\t\\n]\" || echo \"no nvidia gpu available\""
+    /// most machines, and its failure must not cost the other sections. Uses
+    /// compact CSV (~120 bytes/GPU) instead of 40 KB XML and emits a sentinel
+    /// when unavailable so later polls skip spawning this channel altogether.
+    static let graphicsScript = """
+    command -v nvidia-smi >/dev/null 2>&1 || { echo "\(noNvidiaGPUSentinel)"; exit 0; }; \
+    nvidia-smi --query-gpu=uuid,name,memory.total,memory.used,memory.free,vbios_version,fan.speed,utilization.gpu,utilization.memory,driver_version --format=csv,noheader,nounits 2>/dev/null || echo "\(noNvidiaGPUSentinel)"
+    """
 
     /// How much a refresh reads.
     public enum Scope: Sendable {
@@ -100,7 +105,7 @@ public class ServerStatus: ObservableObject, Equatable {
         }
         let net = "\(darwin) /usr/sbin/netstat -ibn; else /bin/cat /proc/net/dev; fi"
         let disk = "\(linux) /bin/cat /proc/diskstats 2>/dev/null; fi"
-        var sections: [(String, String)] = [("platform", "echo \"$TAMIO_KERNEL\"")]
+        var sections = [("platform", "echo \"$TAMIO_KERNEL\"")]
         if !sampled {
             sections += [("cpu-a", cpu), ("net-a", net)]
             if scope == .full { sections.append(("disk-a", disk)) }
@@ -120,7 +125,6 @@ public class ServerStatus: ObservableObject, Equatable {
             ("df", "/bin/df -Pk"),
             ("uptime", "\(darwin) /bin/date +%s; /usr/sbin/sysctl -n kern.boottime; else /bin/cat /proc/uptime; fi"),
             ("loadavg", "\(linux) /bin/cat /proc/loadavg; fi"),
-            ("ncpu", "getconf _NPROCESSORS_ONLN 2>/dev/null || /usr/sbin/sysctl -n hw.ncpu 2>/dev/null"),
         ]
         if scope == .full {
             sections += [
@@ -130,6 +134,7 @@ public class ServerStatus: ObservableObject, Equatable {
         }
         if includeStatic {
             sections += [
+                ("ncpu", "getconf _NPROCESSORS_ONLN 2>/dev/null || /usr/sbin/sysctl -n hw.ncpu 2>/dev/null"),
                 ("hostname", "/bin/hostname 2>/dev/null || hostname 2>/dev/null || echo \"localhost\""),
                 ("os-release", "if [ \"$TAMIO_KERNEL\" = Darwin ]; then /usr/bin/sw_vers; else /bin/cat /etc/os-release; fi"),
             ]
@@ -175,8 +180,8 @@ public class ServerStatus: ObservableObject, Equatable {
     /// Each interface's first IPv4 address; Linux only.
     public var addresses: [String: String] = [:]
 
-    // not all server have gpu, bro
-    public var graphics: GraphicsInfo? = nil
+    /// not all server have gpu, bro
+    public var graphics: GraphicsInfo?
 
     public static func == (lhs: ServerStatus, rhs: ServerStatus) -> Bool {
         lhs.processor == rhs.processor &&
@@ -193,12 +198,21 @@ public class ServerStatus: ObservableObject, Equatable {
 
     private static let queue = DispatchQueue(label: "sb.moe.tamio.info", attributes: .concurrent)
 
-    /// Hostname and os-release cannot change while a connection stays up,
-    /// so they are read once and reused until the monitor reports a
-    /// reconnect via `resetSessionStatics`.
+    /// Hostname, os-release, CPU count, platform, and NVIDIA GPU presence do
+    /// not change while a connection stays up, so they are probed once and
+    /// reused until the monitor reports a reconnect via `resetSessionStatics`.
+    private enum GPUProbeState {
+        case unknown
+        case available
+        case unavailable
+    }
+
     private let staticsLock = NSLock()
     private var sessionHostname: String?
     private var sessionReleaseName: String?
+    private var sessionCPUCount: Int = 0
+    private var sessionIsDarwin: Bool?
+    private var gpuProbeState: GPUProbeState = .unknown
 
     /// The counters the last round read, for the rates of the next one.
     private struct Sample {
@@ -231,6 +245,9 @@ public class ServerStatus: ObservableObject, Equatable {
         staticsLock.lock()
         sessionHostname = nil
         sessionReleaseName = nil
+        sessionCPUCount = 0
+        sessionIsDarwin = nil
+        gpuProbeState = .unknown
         previousSample = nil
         staticsLock.unlock()
     }
@@ -251,8 +268,9 @@ public class ServerStatus: ObservableObject, Equatable {
         nonisolated(unsafe) let remote = remote
         let requestStartedAt = Date()
         staticsLock.lock()
-        let includeStatic = sessionHostname == nil || sessionReleaseName == nil
+        let includeStatic = sessionHostname == nil || sessionReleaseName == nil || sessionCPUCount == 0
         let previous = previousSample
+        let shouldProbeGPU = scope == .full && gpuProbeState != .unavailable && sessionIsDarwin != true
         staticsLock.unlock()
         // Decide once whether this round reuses the previous sample so the
         // remote script's `sampled` flag and local delta calculation match.
@@ -277,13 +295,14 @@ public class ServerStatus: ObservableObject, Equatable {
             readAt.store(Date())
         }
 
-        // A GPU is a monitor page's reading; the cards never show one.
-        let graphicsResult = ConcurrentValue<GraphicsInfo?>(nil)
-        if scope == .full {
+        // A GPU is a monitor page's reading; skip Darwin hosts and servers
+        // already known to lack `nvidia-smi` to avoid an extra SSH exec channel.
+        let graphicsOutcome = ConcurrentValue<GraphicsInfo.ProbeOutcome?>(nil)
+        if shouldProbeGPU {
             group.enter()
             queue.async {
                 defer { group.leave() }
-                graphicsResult.store(GraphicsInfo(withRemote: remote, timeout: timeout))
+                graphicsOutcome.store(GraphicsInfo.probe(withRemote: remote, timeout: timeout))
             }
         }
 
@@ -293,8 +312,8 @@ public class ServerStatus: ObservableObject, Equatable {
         guard sections["mem"] != nil || sections["uptime"] != nil else { return false }
         let isDarwin = sections["platform"]?.trimmingCharacters(in: .whitespacesAndNewlines) == "Darwin"
         // A sampled round's "before" is the last round's "after". The rates
-        // are then per second of the gap between the two reads; a first
-        // round's gap is the script's own second.
+        // are then per second of the gap between two reads; a first round's
+        // gap is the script's own second.
         var interval = 1.0
         if let reusablePrevious {
             sections["cpu-a"] = reusablePrevious.cpu
@@ -304,12 +323,26 @@ public class ServerStatus: ObservableObject, Equatable {
         }
         staticsLock.lock()
         previousSample = Sample(scope: scope, cpu: sections["cpu-b"], net: sections["net-b"], disk: sections["disk-b"], at: readAt.load())
+        sessionIsDarwin = isDarwin
+        if isDarwin {
+            gpuProbeState = .unavailable
+        } else if let outcome = graphicsOutcome.load() {
+            switch outcome {
+            case .available:
+                gpuProbeState = .available
+            case .unavailable:
+                gpuProbeState = .unavailable
+            case .transientFailure:
+                break
+            }
+        }
         staticsLock.unlock()
         if includeStatic {
             // Only a non-empty reading is cached; a failed probe is retried
             // on the next round instead of sticking a placeholder.
             let hostname = (sections["hostname"] ?? "").replacingOccurrences(of: "\n", with: "")
             let releasePayload = (sections["os-release"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let parsedCPU = Int((sections["ncpu"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
             staticsLock.lock()
             if !hostname.isEmpty { sessionHostname = hostname }
             if !releasePayload.isEmpty {
@@ -317,11 +350,13 @@ public class ServerStatus: ObservableObject, Equatable {
                     ? ProcParsers.parseDarwinReleaseName(releasePayload)
                     : ProcParsers.parseOsReleaseName(releasePayload)
             }
+            if parsedCPU > 0 { sessionCPUCount = parsedCPU }
             staticsLock.unlock()
         }
         staticsLock.lock()
         let hostname = sessionHostname ?? ""
         let releaseName = sessionReleaseName ?? ""
+        let cachedCPUCount = sessionCPUCount
         staticsLock.unlock()
 
         let processor: ProcessorInfo
@@ -345,7 +380,7 @@ public class ServerStatus: ObservableObject, Equatable {
         let fileSystem = FileSystemInfo(dfPk: sections["df"] ?? "")
         let diskIO = isDarwin ? DiskIOInfo() : DiskIOInfo(diskstatsBefore: sections["disk-a"], diskstatsAfter: sections["disk-b"], interval: interval)
         let tcp = TCPInfo(snmp: sections["snmp"] ?? "")
-        let cpuCount = Int((sections["ncpu"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        let cpuCount = cachedCPUCount
         let addresses = Self.parseIPv4Addresses(sections["addr"] ?? "")
         let system = SystemInfo(
             release: releaseName,
@@ -357,7 +392,11 @@ public class ServerStatus: ObservableObject, Equatable {
             load5: load.load5avg,
             load15: load.load15avg
         )
-        let graphics = graphicsResult.load()
+        let graphics: GraphicsInfo? = if case let .available(info) = graphicsOutcome.load() {
+            info
+        } else {
+            nil
+        }
 
         onMainThread { [weak self] in
             guard let self else { return }

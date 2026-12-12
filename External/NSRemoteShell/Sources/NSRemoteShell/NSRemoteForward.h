@@ -24,6 +24,9 @@ typedef BOOL (^NSRemoteChannelContinuationBlock)(void);
 
 - (void)onTermination:(dispatch_block_t)terminationHandler;
 - (void)setContinuationChain:(NSRemoteChannelContinuationBlock)continuation;
+- (void)setWakeHandler:(nullable dispatch_block_t)wakeHandler;
+
+@property (nonatomic, readonly) BOOL hasPendingIO;
 
 - (void)unsafeCallNonblockingOperations;
 - (BOOL)unsafeInsanityCheckAndReturnDidSuccess;

@@ -92,11 +92,8 @@ final class PaneModel: ObservableObject {
     @Published var focusRequest = 0
 
     private struct EntriesCacheKey: Equatable {
-        let count: Int
-        let firstPath: String?
-        let lastPath: String?
-        let firstModified: Date?
-        let lastSize: Int64?
+        let browserID: UUID
+        let entriesRevision: UInt64
         let filter: String
         let sort: SortColumn
         let ascending: Bool
@@ -125,13 +122,10 @@ final class PaneModel: ObservableObject {
         browser?.reload()
     }
 
-    func entries(_ all: [FileEntry], showsHidden: Bool) -> [FileEntry] {
+    func entries(for browser: FileBrowser, showsHidden: Bool) -> [FileEntry] {
         let key = EntriesCacheKey(
-            count: all.count,
-            firstPath: all.first?.path,
-            lastPath: all.last?.path,
-            firstModified: all.first?.modified,
-            lastSize: all.last?.size,
+            browserID: browser.id,
+            entriesRevision: browser.entriesRevision,
             filter: filter,
             sort: sort,
             ascending: ascending,
@@ -140,17 +134,17 @@ final class PaneModel: ObservableObject {
         if cachedEntriesKey == key {
             return cachedEntries
         }
+        let all = browser.entries
         let needle = filter.trimmingCharacters(in: .whitespaces).lowercased()
         let visible = showsHidden ? all : all.filter { !$0.name.hasPrefix(".") }
         let shown = needle.isEmpty ? visible : visible.filter { $0.name.lowercased().contains(needle) }
         let sorted = shown.sorted { lhs, rhs in
             if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
-            let ordered: Bool
-            switch sort {
-            case .name: ordered = lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-            case .modified: ordered = (lhs.modified ?? .distantPast) < (rhs.modified ?? .distantPast)
-            case .size: ordered = (lhs.size ?? 0) < (rhs.size ?? 0)
-            case .kind: ordered = lhs.kind.localizedStandardCompare(rhs.kind) == .orderedAscending
+            let ordered: Bool = switch sort {
+            case .name: lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            case .modified: (lhs.modified ?? .distantPast) < (rhs.modified ?? .distantPast)
+            case .size: (lhs.size ?? 0) < (rhs.size ?? 0)
+            case .kind: lhs.kind.localizedStandardCompare(rhs.kind) == .orderedAscending
             }
             return ascending ? ordered : !ordered
         }
@@ -201,7 +195,7 @@ private struct FilePane: View {
                     message: "Start by connecting to a saved host to manage your files with SFTP.",
                     actionTitle: "Select host"
                 ) { selectHost() }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
@@ -248,7 +242,7 @@ private struct SourceMenu: View {
                     Button {
                         model.show(RemoteBrowser(machine: machine))
                     } label: {
-                        Label([machine.countryFlag, machine.name].compactMap { $0 }.joined(separator: " "), rx: "server.rack")
+                        Label([machine.countryFlag, machine.name].compactMap(\.self).joined(separator: " "), rx: "server.rack")
                     }
                 }
             }
@@ -304,15 +298,15 @@ private struct BrowserPane: View {
         case rename(FileEntry)
         var id: String {
             switch self {
-            case .newFolder: return "new"
-            case .goTo: return "goto"
-            case let .rename(entry): return "rename" + entry.path
+            case .newFolder: "new"
+            case .goTo: "goto"
+            case let .rename(entry): "rename" + entry.path
             }
         }
     }
 
     var isLocal: Bool { browser.machine == nil }
-    var shown: [FileEntry] { model.entries(browser.entries, showsHidden: showsHidden) }
+    var shown: [FileEntry] { model.entries(for: browser, showsHidden: showsHidden) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -425,7 +419,7 @@ private struct BrowserPane: View {
 
     var actions: some View {
         Menu {
-            Button("New Folder…") { ask(String(localized: "New folder"), value: String(localized: "untitled folder")) { name in Task { report(await browser.makeFolder(named: name)) } } }
+            Button("New Folder…") { ask(String(localized: "New folder"), value: String(localized: "untitled folder")) { name in Task { await report(browser.makeFolder(named: name)) } } }
             if !isLocal {
                 Button("Upload Files…") { uploadFromPanel() }
             }
@@ -514,7 +508,7 @@ private struct BrowserPane: View {
     }
 
     var crumbs: [(name: String, path: String)] {
-        var result: [(String, String)] = [("/", "/")]
+        var result = [("/", "/")]
         var path = ""
         for part in browser.path.split(separator: "/") {
             path += "/" + part
@@ -601,7 +595,7 @@ private struct BrowserPane: View {
             receive(providers, into: browser.path)
         }
         .contextMenu {
-            Button("New Folder…") { ask(String(localized: "New folder"), value: String(localized: "untitled folder")) { name in Task { report(await browser.makeFolder(named: name)) } } }
+            Button("New Folder…") { ask(String(localized: "New folder"), value: String(localized: "untitled folder")) { name in Task { await report(browser.makeFolder(named: name)) } } }
             Button("Refresh") { browser.reload() }
         }
     }
@@ -681,7 +675,7 @@ private struct BrowserPane: View {
         }
         Divider()
         Button("Rename…") {
-            ask(String(localized: "Rename"), value: entry.name) { name in Task { report(await browser.rename(entry, to: name)) } }
+            ask(String(localized: "Rename"), value: entry.name) { name in Task { await report(browser.rename(entry, to: name)) } }
         }
         Button("Copy Path") { Dialogs.sendPasteboard(str: entry.path) }
         Divider()
@@ -693,7 +687,7 @@ private struct BrowserPane: View {
                 destructive: true
             ) { confirmed in
                 guard confirmed else { return }
-                Task { report(await browser.delete(targets)) }
+                Task { await report(browser.delete(targets)) }
             }
         }
     }
@@ -780,7 +774,7 @@ private struct BrowserPane: View {
     ) {
         Task {
             let names = Set(paths.map { ($0 as NSString).lastPathComponent })
-            let taken = (await destination.contents(of: folder) ?? []).filter { names.contains($0.name) }
+            let taken = await (destination.contents(of: folder) ?? []).filter { names.contains($0.name) }
             guard !taken.isEmpty else { return proceed(.replace) }
             // Skip would leave nothing to copy when every item is taken, the
             // same as Cancel, so it is offered only when some are not.
@@ -819,12 +813,11 @@ private struct BrowserPane: View {
 
     func provider(for paths: [String]) -> NSItemProvider {
         let payload = FileDragPayload(machine: browser.machine?.id.uuidString, paths: paths)
-        let provider: NSItemProvider
-        if isLocal, paths.count == 1 {
+        let provider = if isLocal, paths.count == 1 {
             // Finder and other apps take a file from this Mac as it is.
-            provider = NSItemProvider(contentsOf: URL(fileURLWithPath: paths[0])) ?? NSItemProvider()
+            NSItemProvider(contentsOf: URL(fileURLWithPath: paths[0])) ?? NSItemProvider()
         } else {
-            provider = NSItemProvider()
+            NSItemProvider()
         }
         // From a server, Finder is offered the file (the first, for several):
         // it is downloaded once dropped, into a folder of its own that Finder
@@ -872,7 +865,7 @@ private struct BrowserPane: View {
 
     /// Files dropped on this pane, from either pane or from Finder.
     @MainActor
-    func arrive(_ payload: FileDragPayload, into folder: String, model: PaneModel) {
+    func arrive(_ payload: FileDragPayload, into folder: String, model _: PaneModel) {
         let from = payload.machine.flatMap(UUID.init(uuidString:)).map { TamioStore.shared.machineGroup[$0] }
         let to = browser.machine
         let paths = payload.paths.filter { ($0 as NSString).deletingLastPathComponent != folder || from?.id != to?.id }
@@ -902,7 +895,7 @@ private struct BrowserPane: View {
             Task {
                 for path in paths {
                     let name = (path as NSString).lastPathComponent
-                    report(await browser.move(path, to: (folder as NSString).appendingPathComponent(name)))
+                    await report(browser.move(path, to: (folder as NSString).appendingPathComponent(name)))
                 }
             }
         case let (source?, target?):
@@ -1060,14 +1053,14 @@ private final class URLCollector: @unchecked Sendable {
 enum FileIcon {
     static func symbol(for entry: FileEntry) -> String {
         switch entry.kind {
-        case "image": return "photo"
-        case "archive": return "doc.zipper"
-        case "video": return "film"
-        case "audio": return "waveform"
-        case "pdf": return "doc.richtext"
-        case "script": return "chevron.left.forwardslash.chevron.right"
-        case "alias": return "arrowshape.turn.up.right"
-        default: return "doc.text"
+        case "image": "photo"
+        case "archive": "doc.zipper"
+        case "video": "film"
+        case "audio": "waveform"
+        case "pdf": "doc.richtext"
+        case "script": "chevron.left.forwardslash.chevron.right"
+        case "alias": "arrowshape.turn.up.right"
+        default: "doc.text"
         }
     }
 }
@@ -1208,28 +1201,28 @@ private struct TransferRow: View {
 
     var subtitle: String {
         switch job.state {
-        case .queued: return String(localized: "Waiting")
-        case .running: return String(localized: "\(RXFormat.bytesString(Double(job.doneBytes))) of \(RXFormat.bytesString(Double(job.totalBytes))) · \(RXFormat.rateString(Double(job.bytesPerSecond)))")
-        case .done: return String(localized: "Done · \(RXFormat.bytesString(Double(job.totalBytes))) into \(job.destination)")
-        case .failed: return String(localized: "Failed")
-        case .cancelled: return String(localized: "Cancelled")
+        case .queued: String(localized: "Waiting")
+        case .running: String(localized: "\(RXFormat.bytesString(Double(job.doneBytes))) of \(RXFormat.bytesString(Double(job.totalBytes))) · \(RXFormat.rateString(Double(job.bytesPerSecond)))")
+        case .done: String(localized: "Done · \(RXFormat.bytesString(Double(job.totalBytes))) into \(job.destination)")
+        case .failed: String(localized: "Failed")
+        case .cancelled: String(localized: "Cancelled")
         }
     }
 
     var icon: String {
         switch job.state {
-        case .done: return "checkmark.circle.fill"
-        case .failed: return "exclamationmark.triangle.fill"
-        case .cancelled: return "xmark.circle"
-        default: return job.direction == .download ? "arrow.down.circle" : "arrow.up.circle"
+        case .done: "checkmark.circle.fill"
+        case .failed: "exclamationmark.triangle.fill"
+        case .cancelled: "xmark.circle"
+        default: job.direction == .download ? "arrow.down.circle" : "arrow.up.circle"
         }
     }
 
     var color: Color {
         switch job.state {
-        case .done: return .rxSuccess
-        case .failed: return .rxDanger
-        default: return .rxAccent
+        case .done: .rxSuccess
+        case .failed: .rxDanger
+        default: .rxAccent
         }
     }
 }
@@ -1270,7 +1263,7 @@ enum TransferNotifier {
             content.body = job.title
         default:
             content.title = String(localized: "Transfer failed")
-            content.body = [job.title, job.error].compactMap { $0 }.joined(separator: "\n")
+            content.body = [job.title, job.error].compactMap(\.self).joined(separator: "\n")
         }
         content.sound = .default
         let request = UNNotificationRequest(identifier: job.id.uuidString, content: content, trigger: nil)

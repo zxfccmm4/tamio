@@ -101,18 +101,24 @@ public nonisolated struct AssistantAttachment: Identifiable, Codable, Equatable,
 
     /// True when this image attachment has no text fallback and requires a vision-capable model.
     public var requiresVisualInput: Bool {
-        kind == .image && textContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        kind == .image && textContent.allSatisfy(\.isWhitespace)
     }
 
     /// True when this audio attachment has no text fallback and requires an audio-capable model.
     public var requiresAuditoryInput: Bool {
-        kind == .audio && textContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        kind == .audio && textContent.allSatisfy(\.isWhitespace)
     }
 
     /// Creates a `.textFile` attachment from large pasted text.
     public static func makePastedTextAttachment(_ text: String, name: String? = nil) -> AssistantAttachment {
-        let lines = text.components(separatedBy: .newlines).count
-        let chars = text.count
+        var lines = 1
+        var chars = 0
+        for ch in text {
+            chars += 1
+            if ch.isNewline {
+                lines += 1
+            }
+        }
         let title = name ?? String(localized: "Pasted Text.txt", bundle: .module)
         let subtitle = String(localized: "\(lines) lines · \(chars) chars", bundle: .module)
         return AssistantAttachment(

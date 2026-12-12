@@ -127,8 +127,6 @@ public struct UsageBar: View {
     let segments: [Segment]
     let height: CGFloat
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     public init(_ segments: [Segment], height: CGFloat = 6) {
         self.segments = segments
         self.height = height
@@ -174,15 +172,12 @@ public struct UsageBar: View {
             }
         }
         .frame(height: height)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.28), value: segments.map(\.fraction))
     }
 }
 
 /// Segmented 20pt bar (memory used / cache / free).
 public struct SplitBar: View {
     let parts: [(value: Double, color: Color)]
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(_ parts: [(value: Double, color: Color)]) {
         self.parts = parts
@@ -217,7 +212,6 @@ public struct SplitBar: View {
             }
         }
         .frame(height: 20)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.28), value: parts.map(\.value))
     }
 }
 
@@ -236,7 +230,7 @@ public struct LegendItem: View {
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ title: S, value: String, color: Color, outlined: Bool = false) {
+    public init(_ title: some StringProtocol, value: String, color: Color, outlined: Bool = false) {
         self.title = Text(verbatim: String(title))
         self.value = value
         self.color = color
@@ -280,7 +274,7 @@ public struct Sparkline: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredIndex: Int?
     #if os(macOS)
-    @State private var hoverWidth: CGFloat = 0
+        @State private var hoverWidth: CGFloat = 0
     #endif
 
     public init(
@@ -375,7 +369,7 @@ public struct Sparkline: View {
         .onContinuousHover { phase in
             guard onHoverIndex != nil, values.count > 1, hoverWidth > 0 else { return }
             switch phase {
-            case .active(let location):
+            case let .active(location):
                 let clampedX = max(0, min(hoverWidth, location.x))
                 let rawIndex = Int(round((clampedX / hoverWidth) * CGFloat(values.count - 1)))
                 let safeIndex = max(0, min(values.count - 1, rawIndex))
@@ -508,10 +502,10 @@ public struct CoreTile: View {
         .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.84), value: percent)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovered)
         #if os(macOS)
-        .onHover { isHovered = $0 }
+            .onHover { isHovered = $0 }
         #endif
-        .accessibilityElement()
-        .accessibilityLabel("Core \(index), \(RXFormat.percent(percent)) percent")
+            .accessibilityElement()
+            .accessibilityLabel("Core \(index), \(RXFormat.percent(percent)) percent")
     }
 }
 

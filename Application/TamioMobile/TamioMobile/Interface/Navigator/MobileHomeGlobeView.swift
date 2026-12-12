@@ -18,12 +18,13 @@
 
 import CoreLocation
 import Foundation
+import MachineStatusView
 import SceneKit
+import simd
 import SwiftUI
 import TamioDesign
 import TamioModule
 import UIKit
-import simd
 
 // MARK: - Map Presentation Style
 
@@ -43,49 +44,7 @@ enum HomeGlobeStyle: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-// MARK: - Region Detection & Geo Coordinates
-
-struct FleetRegionSummary: Identifiable, Equatable, Sendable {
-    let code: String
-    let displayName: String
-    let flag: String
-    let latitude: Double
-    let longitude: Double
-    let onlineCount: Int
-    let totalCount: Int
-
-    var id: String { code }
-    var hasOnline: Bool { onlineCount > 0 }
-
-    var coordinate: CLLocationCoordinate2D {
-        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
-    }
-}
-
-enum FleetRegionCatalog {
-    static func localizedName(for code: String) -> String {
-        if let name = Locale.current.localizedString(forRegionCode: code), !name.isEmpty {
-            return name
-        }
-        return code
-    }
-
-    static func flag(for code: String) -> String {
-        RDMachine.flag(for: code) ?? "🌐"
-    }
-
-    static func detectRegionCode(for machine: RDMachine) -> String? {
-        machine.detectedRegionCode
-    }
-
-    static func coordinates(for code: String) -> (lat: Double, lon: Double) {
-        if let coord = GeoCatalog.coordinates(forCountry: code) {
-            return (coord.latitude, coord.longitude)
-        }
-        let origin = GeoCatalog.currentLocalOrigin()
-        return (origin.latitude, origin.longitude)
-    }
-}
+// Shared `FleetRegionSummary` & `FleetRegionCatalog` live in `MachineStatusView`.
 
 // MARK: - Unified Zoom Command Channel
 
@@ -313,7 +272,7 @@ private struct MobileSceneKitEarthView: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ uiView: SCNView, context: Context) {
+    func updateUIView(_: SCNView, context: Context) {
         context.coordinator.onSelectRegion = onSelectRegion
         context.coordinator.update(
             regions: regions,
@@ -344,8 +303,8 @@ private struct MobileSceneKitEarthView: UIViewRepresentable {
         private let yawNode: SCNNode
         private let cameraNode: SCNNode
 
-        private var yaw: CGFloat = CGFloat(-116.0 * .pi / 180.0)
-        private var pitch: CGFloat = CGFloat(18.0 * .pi / 180.0)
+        private var yaw: CGFloat = .init(-116.0 * .pi / 180.0)
+        private var pitch: CGFloat = .init(18.0 * .pi / 180.0)
         private var velocityYaw: CGFloat = 0
         private var velocityPitch: CGFloat = 0
         private var targetYaw: CGFloat?
@@ -751,8 +710,8 @@ private struct MobileSceneKitEarthView: UIViewRepresentable {
             earthSphereNode.geometry?.materials = [placeholder]
             textureTask = Task { @MainActor [weak self] in
                 let pack = await EarthTextureCache.shared.loadTexturesAsync(isDark: isDark)
-                guard !Task.isCancelled, let self, self.lastIsDark == isDark else { return }
-                self.applyTexturePack(pack)
+                guard !Task.isCancelled, let self, lastIsDark == isDark else { return }
+                applyTexturePack(pack)
             }
         }
 
@@ -1194,9 +1153,9 @@ private struct MobileFlatMapViewportSurface: View, Animatable {
         let clampedV = MobileInteractiveFlatEarthMapView.clampCenterV(centerV, mapHeight: mapH, viewHeight: size.height)
 
         ZStack {
-            (isDark
+            isDark
                 ? Color(red: 0.035, green: 0.068, blue: 0.145)
-                : Color(red: 0.50, green: 0.72, blue: 0.92))
+                : Color(red: 0.50, green: 0.72, blue: 0.92)
 
             Canvas { context, canvasSize in
                 let baseOriginX = canvasSize.width * 0.5 - wrappedU * mapW

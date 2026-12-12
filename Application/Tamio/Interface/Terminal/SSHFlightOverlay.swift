@@ -19,123 +19,14 @@
 import AppKit
 import CoreLocation
 import Foundation
+import MachineStatusView
 import SceneKit
+import simd
 import SwiftUI
 import TamioDesign
 import TamioModule
-import simd
 
-// MARK: - Geo Endpoint & Local TimeZone Origin Resolver
-
-struct SSHGeoEndpoint: Equatable, Sendable {
-    let label: String
-    let subtitle: String
-    let flag: String?
-    let latitude: Double
-    let longitude: Double
-    let isLocal: Bool
-
-    init(
-        label: String,
-        subtitle: String,
-        flag: String?,
-        latitude: Double,
-        longitude: Double,
-        isLocal: Bool = false
-    ) {
-        self.label = label
-        self.subtitle = subtitle
-        self.flag = flag
-        self.latitude = latitude
-        self.longitude = longitude
-        self.isLocal = isLocal
-    }
-
-    var coordinate: CLLocationCoordinate2D {
-        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
-    }
-}
-
-enum LocalGeoResolver {
-    static func currentOrigin() -> SSHGeoEndpoint {
-        let local = GeoCatalog.currentLocalOrigin()
-        let subtitle = local.city
-            ?? (local.regionCode.isEmpty ? String(localized: "Local") : GeoCatalog.localizedCountryName(for: local.regionCode))
-        return SSHGeoEndpoint(
-            label: String(localized: "My Location"),
-            subtitle: subtitle,
-            flag: local.regionCode.isEmpty ? nil : RDMachine.flag(for: local.regionCode),
-            latitude: local.latitude,
-            longitude: local.longitude
-        )
-    }
-
-    static func destination(for machine: RDMachine, origin: SSHGeoEndpoint) -> SSHGeoEndpoint {
-        // Pure local/LAN servers stay inside the user's own metro area rather than jumping across seas.
-        if machine.explicitOrInferredRegionCode == nil, machine.isLocalOrPrivateAddress {
-            let destLat = max(-70.0, min(72.0, origin.latitude + 0.18))
-            let destLon = wrapLongitude(origin.longitude + 0.24)
-            return SSHGeoEndpoint(
-                label: machine.name,
-                subtitle: String(localized: "Local Network"),
-                flag: machine.countryFlag ?? origin.flag,
-                latitude: destLat,
-                longitude: destLon,
-                isLocal: true
-            )
-        }
-
-        if let location = GeoCatalog.location(for: machine) {
-            var lat = location.latitude
-            var lon = location.longitude
-            let rawDist = distanceKilometers(
-                from: origin.coordinate,
-                to: CLLocationCoordinate2D(latitude: lat, longitude: lon)
-            )
-            // Keep same-city / same-hub flights as a short local metro arc (~38 km) instead of
-            // offsetting by hundreds of kilometers into another country or ocean.
-            if rawDist < 60 {
-                lat = max(-70.0, min(72.0, lat + 0.25))
-                lon = wrapLongitude(lon + 0.34)
-            }
-            let countryName = FleetRegionCatalog.localizedName(for: location.regionCode)
-            let subtitle = location.city ?? countryName
-            return SSHGeoEndpoint(
-                label: machine.name,
-                subtitle: subtitle,
-                flag: FleetRegionCatalog.flag(for: location.regionCode),
-                latitude: lat,
-                longitude: lon,
-                isLocal: false
-            )
-        }
-
-        // Unresolved public host: stay near origin until GeoIP refines it instead of flying
-        // thousands of kilometers to a fabricated country.
-        let destLat = max(-70.0, min(72.0, origin.latitude + 0.35))
-        let destLon = wrapLongitude(origin.longitude + 0.48)
-        return SSHGeoEndpoint(
-            label: machine.name,
-            subtitle: machine.remoteAddress,
-            flag: machine.countryFlag,
-            latitude: destLat,
-            longitude: destLon,
-            isLocal: false
-        )
-    }
-
-    static func distanceKilometers(from a: CLLocationCoordinate2D, to b: CLLocationCoordinate2D) -> Double {
-        CLLocation(latitude: a.latitude, longitude: a.longitude)
-            .distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude)) / 1000.0
-    }
-
-    private static func wrapLongitude(_ lon: Double) -> Double {
-        var wrapped = lon
-        if wrapped > 180 { wrapped -= 360 }
-        if wrapped < -180 { wrapped += 360 }
-        return wrapped
-    }
-}
+// Shared `SSHGeoEndpoint` & `LocalGeoResolver` live in `MachineStatusView`.
 
 // MARK: - Flight Coordinator (Per-Terminal Launch Trigger)
 
@@ -291,39 +182,39 @@ private struct FlightKinematics {
     }
 
     init(flight: SSHFlightCoordinator.Flight) {
-        self.origin = flight.origin
-        self.destination = flight.destination
-        self.flightDuration = max(1.1, flight.duration)
-        self.distanceKm = LocalGeoResolver.distanceKilometers(from: flight.origin.coordinate, to: flight.destination.coordinate)
+        origin = flight.origin
+        destination = flight.destination
+        flightDuration = max(1.1, flight.duration)
+        distanceKm = LocalGeoResolver.distanceKilometers(from: flight.origin.coordinate, to: flight.destination.coordinate)
 
         // Scale orbital altitude & cruise zoom cleanly to distance so local hops stay tightly framed
         // over the user's city while transoceanic flights show a sweeping orbital arc.
         let shortBlend = min(1.0, max(0.0, distanceKm / 400.0))
-        let distRatio = min(1.0, max(0.0, distanceKm / 11_000.0))
-        self.liftHeight = Float(0.055 + shortBlend * 0.055 + distRatio * 0.17)
-        self.cruiseCameraZ = 2.12 + shortBlend * 0.30 + distRatio * 0.62
+        let distRatio = min(1.0, max(0.0, distanceKm / 11000.0))
+        liftHeight = Float(0.055 + shortBlend * 0.055 + distRatio * 0.17)
+        cruiseCameraZ = 2.12 + shortBlend * 0.30 + distRatio * 0.62
 
-        self.originDir = simd_normalize(EarthGeoMath.positionSIMD(lat: origin.latitude, lon: origin.longitude, radius: 1.0))
-        self.destDir = simd_normalize(EarthGeoMath.positionSIMD(lat: destination.latitude, lon: destination.longitude, radius: 1.0))
+        originDir = simd_normalize(EarthGeoMath.positionSIMD(lat: origin.latitude, lon: origin.longitude, radius: 1.0))
+        destDir = simd_normalize(EarthGeoMath.positionSIMD(lat: destination.latitude, lon: destination.longitude, radius: 1.0))
         let dotVal = max(-1.0, min(1.0, Double(simd_dot(originDir, destDir))))
-        self.omega = acos(dotVal)
+        omega = acos(dotVal)
 
         let oAng = EarthGeoMath.earthRigAngles(focusingLat: max(-62.0, min(62.0, origin.latitude - 5.8)), lon: origin.longitude)
-        self.originAngles = (Double(oAng.pitch), Double(oAng.yaw))
+        originAngles = (Double(oAng.pitch), Double(oAng.yaw))
         // Start slightly pulled back & gently offset in longitude so the whole-Earth reveal sweeps into the origin.
         let startLon = origin.longitude - 24.0
         let startLat = max(-42.0, min(42.0, origin.latitude * 0.55))
         let sAng = EarthGeoMath.earthRigAngles(focusingLat: startLat, lon: startLon)
-        self.startOverviewAngles = (Double(sAng.pitch), Double(sAng.yaw))
+        startOverviewAngles = (Double(sAng.pitch), Double(sAng.yaw))
 
-        self.arcPoints3D = EarthGeoMath.geodesicPointsSIMD(
+        arcPoints3D = EarthGeoMath.geodesicPointsSIMD(
             fromLat: origin.latitude, fromLon: origin.longitude,
             toLat: destination.latitude, toLon: destination.longitude,
             radius: 1.010,
             liftHeight: liftHeight,
             steps: 84
         )
-        self.groundPoints3D = EarthGeoMath.geodesicPointsSIMD(
+        groundPoints3D = EarthGeoMath.geodesicPointsSIMD(
             fromLat: origin.latitude, fromLon: origin.longitude,
             toLat: destination.latitude, toLon: destination.longitude,
             radius: 1.004,
@@ -478,7 +369,7 @@ private final class SSHFlightSceneController: ObservableObject {
         destBeaconMaterial: SCNMaterial,
         destHaloMaterial: SCNMaterial
     ) {
-        self.scnView = view
+        scnView = view
         self.pitchNode = pitchNode
         self.yawNode = yawNode
         self.cameraNode = cameraNode
@@ -771,7 +662,7 @@ private struct SpaceStar: Identifiable {
         stars.reserveCapacity(90)
         var seed: UInt64 = 0x5A17_BEEF_1337
         func nextUnit() -> Double {
-            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
             return Double((seed >> 33) & 0xFFFF) / Double(0xFFFF)
         }
         for i in 0 ..< 90 {
@@ -1097,13 +988,11 @@ struct SSHFlightOverlayView: View {
 
     private func flightStatusBar(pose: FlightFramePose) -> some View {
         let landed = pose.phase == .landed
-        let statusTitle: String = {
-            switch pose.phase {
-            case .wholeEarthDive: String(localized: "Acquiring Origin")
-            case .inFlight: String(localized: "Connecting via SSH…")
-            case .landed: String(localized: "Connected")
-            }
-        }()
+        let statusTitle = switch pose.phase {
+        case .wholeEarthDive: String(localized: "Acquiring Origin")
+        case .inFlight: String(localized: "Connecting via SSH…")
+        case .landed: String(localized: "Connected")
+        }
         let coordText = formatCoord(lat: pose.currentLat, lon: pose.currentLon)
 
         return VStack(spacing: 10) {

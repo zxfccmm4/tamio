@@ -8,9 +8,9 @@
 //  hand. The toolbar's Snippets button folds the panel away and back.
 //
 
+import SwiftUI
 import TamioDesign
 import TamioModule
-import SwiftUI
 
 struct TerminalSnippetPanel: View {
     @ObservedObject var context: TerminalManager.Context

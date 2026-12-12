@@ -256,7 +256,7 @@ public final class AgentJobStore {
 
         let script = AgentRunner.wrap(command, sudo: sudo)
         let limit = max(1, min(concurrency, 32))
-        let clampedTimeout = max(5, min(timeout, 86_400))
+        let clampedTimeout = max(5, min(timeout, 86400))
 
         Task.detached(priority: .userInitiated) { [weak self] in
             await withTaskGroup(of: Void.self) { group in
@@ -294,7 +294,7 @@ public final class AgentJobStore {
     public func poll(
         jobID: String,
         offset: Int = 0,
-        maxBytes: Int = 65_536,
+        maxBytes: Int = 65536,
         waitSeconds: Double = 0
     ) async throws -> AgentJobPollResult {
         pruneExpired()
@@ -380,7 +380,7 @@ public final class AgentJobStore {
                 guard shell.isAuthenticated else {
                     let username = machine.loginUsername(with: identity)
                     let reason = ["Could not sign in as \(username).", machine.signsInWithoutCredentials ? shell.getLastError() : nil]
-                        .compactMap { $0 }.joined(separator: " ")
+                        .compactMap(\.self).joined(separator: " ")
                     buffer.finish(exitCode: nil, error: reason)
                     return continuation.resume()
                 }

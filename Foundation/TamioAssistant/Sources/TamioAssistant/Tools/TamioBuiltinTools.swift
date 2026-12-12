@@ -30,14 +30,14 @@ public final class TamioMCPBuiltinTool: AssistantTool, @unchecked Sendable {
         let inputSchema = definition["inputSchema"] ?? ["type": "object", "properties": [:]]
         let readOnly = definition["annotations"]?["readOnlyHint"]?.bool ?? false
 
-        self.functionName = name
-        self.displayName = Self.localizedTitle(for: name)
-        self.activeStatusText = Self.localizedActivity(for: name)
-        self.systemImage = Self.icon(for: name)
-        self.group = Self.group(for: name, readOnly: readOnly)
-        self.access = readOnly ? .readOnly : .approvalGated
-        self.schema = LLMToolSchema(name: name, description: description, inputSchema: inputSchema.asAssistantJSONValue)
-        self.argumentOrder = Self.preferredOrder(for: name)
+        functionName = name
+        displayName = Self.localizedTitle(for: name)
+        activeStatusText = Self.localizedActivity(for: name)
+        systemImage = Self.icon(for: name)
+        group = Self.group(for: name, readOnly: readOnly)
+        access = readOnly ? .readOnly : .approvalGated
+        schema = LLMToolSchema(name: name, description: description, inputSchema: inputSchema.asAssistantJSONValue)
+        argumentOrder = Self.preferredOrder(for: name)
     }
 
     public func approvalSummary(for arguments: AssistantToolArguments) -> String? {

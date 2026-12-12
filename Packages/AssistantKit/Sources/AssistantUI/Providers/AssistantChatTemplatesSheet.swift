@@ -133,31 +133,31 @@ public struct AssistantChatTemplatesSheet: View {
             }
             .navigationTitle(String(localized: "Chat Templates", bundle: .module))
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+                .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        editorContext = EditorContext(template: nil)
-                    } label: {
-                        Label(String(localized: "New Template", bundle: .module), systemImage: "plus")
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            editorContext = EditorContext(template: nil)
+                        } label: {
+                            Label(String(localized: "New Template", bundle: .module), systemImage: "plus")
+                        }
+                    }
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(String(localized: "Done", bundle: .module)) { dismiss() }
                     }
                 }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Done", bundle: .module)) { dismiss() }
-                }
-            }
         }
         .tint(theme.accentColor)
         #if os(macOS)
-        .frame(minWidth: 500, idealWidth: 540, minHeight: 400, idealHeight: 460)
+            .frame(minWidth: 500, idealWidth: 540, minHeight: 400, idealHeight: 460)
         #endif
-        .sheet(item: $editorContext) { ctx in
-            AssistantChatTemplateEditorSheet(
-                store: assistant.templateStore,
-                existing: ctx.template
-            )
-        }
+            .sheet(item: $editorContext) { ctx in
+                AssistantChatTemplateEditorSheet(
+                    store: assistant.templateStore,
+                    existing: ctx.template
+                )
+            }
     }
 }
 
@@ -181,15 +181,14 @@ public struct AssistantChatTemplateEditorSheet: View {
     ) {
         self.store = store
         self.existing = existing
-        self._name = State(initialValue: existing?.name ?? "")
-        self._icon = State(initialValue: existing?.icon ?? "💬")
-        self._systemPrompt = State(initialValue: existing?.systemPrompt ?? "")
-        self._inheritDefaultPrompt = State(initialValue: existing?.inheritDefaultPrompt ?? true)
+        _name = State(initialValue: existing?.name ?? "")
+        _icon = State(initialValue: existing?.icon ?? "💬")
+        _systemPrompt = State(initialValue: existing?.systemPrompt ?? "")
+        _inheritDefaultPrompt = State(initialValue: existing?.inheritDefaultPrompt ?? true)
     }
 
     private var canSave: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !name.allSatisfy(\.isWhitespace) && !systemPrompt.allSatisfy(\.isWhitespace)
     }
 
     public var body: some View {
@@ -268,7 +267,7 @@ public struct AssistantChatTemplateEditorSheet: View {
         }
         .tint(theme.accentColor)
         #if os(macOS)
-        .frame(minWidth: 440, idealWidth: 480, minHeight: 380, idealHeight: 430)
+            .frame(minWidth: 440, idealWidth: 480, minHeight: 380, idealHeight: 430)
         #endif
     }
 

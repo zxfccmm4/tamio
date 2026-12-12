@@ -16,6 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readwrite, assign) int socket;
 @property (nonatomic, readwrite, nullable, assign) LIBSSH2_CHANNEL *channel;
 @property (nonatomic, readwrite, assign) BOOL completed;
+@property (nonatomic, readonly) BOOL hasPendingIO;
 
 - (instancetype)initWithSocket:(int)socket
                    withChannel:(LIBSSH2_CHANNEL*)channel;

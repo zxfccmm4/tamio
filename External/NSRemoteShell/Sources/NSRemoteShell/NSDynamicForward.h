@@ -27,6 +27,8 @@ typedef BOOL (^NSDynamicForwardContinuationBlock)(void);
 - (void)setContinuationChain:(NSDynamicForwardContinuationBlock)continuation;
 - (void)setWakeHandler:(nullable dispatch_block_t)wakeHandler;
 
+@property (nonatomic, readonly) BOOL hasPendingIO;
+
 - (void)unsafeCallNonblockingOperations;
 - (BOOL)unsafeInsanityCheckAndReturnDidSuccess;
 - (void)unsafeDisconnectAndPrepareForRelease;

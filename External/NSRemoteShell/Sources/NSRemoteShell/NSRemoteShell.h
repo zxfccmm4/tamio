@@ -83,6 +83,9 @@ typedef NSArray<NSString *> * _Nullable (^NSRemoteShellHostKeyPreference)(NSStri
 
 - (void)requestConnectAndWait;
 - (void)requestDisconnectAndWait;
+/// Fast non-blocking kernel socket liveness check for idle pooled sessions.
+/// Returns NO when disconnected, unauthenticated, or the peer closed/errored the socket.
+- (BOOL)checkConnectionAlive;
 
 #pragma mark authenticate
 
@@ -160,6 +163,9 @@ typedef void (^NSRemoteFileDeleteProgressBlock)(NSString *currentFile);
 - (void)requestDisconnectFileTransferAndWait;
 - (nullable NSArray<NSRemoteFile*>*)requestFileListAt:(NSString*)atDirPath;
 - (nullable NSRemoteFile*)requestFileInfoAt:(NSString*)atPath;
+/// Resolves `atPath` (for example `.` to discover the remote home directory)
+/// using SFTP REALPATH in a single round trip without opening an exec channel.
+- (nullable NSString *)requestRealPathAt:(NSString *)atPath;
 - (BOOL)requestSetPermissionsAndWait:(unsigned long)mode atPath:(NSString *)atPath;
 - (BOOL)requestRenameFileAndWait:(NSString*)atPath
                      withNewPath:(NSString*)newPath;
@@ -192,6 +198,21 @@ typedef void (^NSRemoteFileDeleteProgressBlock)(NSString *currentFile);
                                      length:(unsigned long long)length
                                  onProgress:(nullable void (^)(long long chunkBytesCompleted))onProgress
                     withContinuationHandler:(nullable BOOL (^)(void))continuationBlock;
+
+/// Downloads multiple byte ranges of a remote file over a single persistent
+/// SFTP handle, local descriptor, and transfer buffer. `nextChunk` populates
+/// `outOffset`, `outLength`, and `outIndex` and returns YES, or NO when done.
+/// If a chunk fails and `onChunkFail` returns YES while the transport remains
+/// healthy, downloading continues with the next chunk.
+- (BOOL)requestDownloadChunksFromFileAndWait:(NSString *)atPath
+                                 toLocalPath:(NSString *)toPath
+                                   nextChunk:(BOOL (^)(unsigned long long *outOffset,
+                                                       unsigned long long *outLength,
+                                                       NSInteger *outIndex))nextChunk
+                             onChunkProgress:(nullable void (^)(NSInteger chunkIndex, long long chunkBytesCompleted))onChunkProgress
+                             onChunkComplete:(nullable void (^)(NSInteger chunkIndex))onChunkComplete
+                                 onChunkFail:(nullable BOOL (^)(NSInteger chunkIndex, NSString * _Nullable error))onChunkFail
+                     withContinuationHandler:(nullable BOOL (^)(void))continuationBlock;
 
 #pragma mark destory
 

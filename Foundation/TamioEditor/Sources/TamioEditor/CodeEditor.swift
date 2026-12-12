@@ -26,28 +26,28 @@ import UIKit
 extension EditorLanguage {
     var treeSitter: TreeSitterLanguage? {
         switch self {
-        case .plain: return nil
-        case .bash: return .bash
-        case .c: return .c
-        case .cpp: return .cpp
-        case .css: return .css
-        case .go: return .go
-        case .html: return .html
-        case .java: return .java
-        case .javaScript: return .javaScript
-        case .json: return .json
-        case .lua: return .lua
-        case .markdown: return .markdown
-        case .perl: return .perl
-        case .php: return .php
-        case .python: return .python
-        case .ruby: return .ruby
-        case .rust: return .rust
-        case .sql: return .sql
-        case .swift: return .swift
-        case .toml: return .toml
-        case .typeScript: return .typeScript
-        case .yaml: return .yaml
+        case .plain: nil
+        case .bash: .bash
+        case .c: .c
+        case .cpp: .cpp
+        case .css: .css
+        case .go: .go
+        case .html: .html
+        case .java: .java
+        case .javaScript: .javaScript
+        case .json: .json
+        case .lua: .lua
+        case .markdown: .markdown
+        case .perl: .perl
+        case .php: .php
+        case .python: .python
+        case .ruby: .ruby
+        case .rust: .rust
+        case .sql: .sql
+        case .swift: .swift
+        case .toml: .toml
+        case .typeScript: .typeScript
+        case .yaml: .yaml
         }
     }
 }
@@ -159,12 +159,12 @@ public struct CodeEditor: UIViewRepresentable {
                     ?? TextViewState(text: text, theme: theme)
                 nonisolated(unsafe) let ready = state
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, self.loads == load, let view = weakView.value else { return }
+                    guard let self, loads == load, let view = weakView.value else { return }
                     view.setState(ready)
                     view.isEditable = true
                     // The syntax was changed while this one was being parsed.
-                    if self.lastLanguage != loaded {
-                        view.setLanguageMode(self.lastLanguage.treeSitter.map { TreeSitterLanguageMode(language: $0) } ?? PlainTextLanguageMode())
+                    if lastLanguage != loaded {
+                        view.setLanguageMode(lastLanguage.treeSitter.map { TreeSitterLanguageMode(language: $0) } ?? PlainTextLanguageMode())
                     }
                 }
             }

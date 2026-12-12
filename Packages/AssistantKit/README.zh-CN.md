@@ -126,7 +126,7 @@ AssistantKit/
 ├── Examples/
 │   └── AssistantDemo/                     # 跨平台 macOS & iOS/iPadOS Demo（内置 Mock SSE + MCP + 进程内 AssistantLLMBackend）
 └── Tests/
-    └── AssistantKitTests/                 # 43 项测试（42 项 macOS 单元测试 + iOS 模拟器输入框焦点测试）
+    └── AssistantKitTests/                 # 54 项测试（53 项 macOS 单元测试 + iOS 模拟器输入框焦点测试）
 ```
 
 ---
@@ -137,7 +137,7 @@ AssistantKit/
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/zxfccmm4/AssistantKit.git", from: "0.3.0"),
+    .package(url: "https://github.com/zxfccmm4/AssistantKit.git", from: "0.3.3"),
 ]
 ```
 
@@ -442,7 +442,7 @@ category: general
 swift test
 ```
 
-全部 42 项 macOS 单元测试覆盖 OpenAI Chat Completions / Responses / Anthropic 三协议请求构建与流式聚合、Prompt Caching 前缀稳定与回复历史版本、MCP 会话/分页/Keychain/多模态返回、Apple `FoundationModels` 工具桥接、音频/ImageIO/PDF 处理与外置附件、Markdown 感知引用解析、配置导入导出脱敏、自定义 `AssistantLLMBackend` 与 `AssistantLocalInferenceQueue`、模型目录与能力编解码、触感强度持久化、macOS 中文输入法与快捷键行为、工具 Schema 与审批门控、上下文压缩、`SKILL.md` 生命周期、对话长图导出与 Metal 着色器编译；另含 1 项 iOS 模拟器测试（`IOSComposerFocusTests`），实测验证 `TabView + .assistantBottomAccessory` 展开后的 UIKit `UITextView` First Responder 激活与点击命中。
+全部 53 项 macOS 单元测试覆盖 OpenAI Chat Completions / Responses / Anthropic 三协议请求构建与流式聚合、Prompt Caching 前缀稳定与回复历史版本、MCP 会话/分页/Keychain/多模态返回、Apple `FoundationModels` 工具桥接、音频/ImageIO/PDF 处理与外置附件、Markdown 感知引用解析、配置导入导出脱敏、自定义 `AssistantLLMBackend` 与 `AssistantLocalInferenceQueue`、模型目录与能力编解码、触感强度持久化、macOS 中文输入法与快捷键行为、工具 Schema 与审批门控、上下文压缩、`SKILL.md` 生命周期、对话长图导出、Metal 着色器编译及安全/性能回归验证；另含 1 项 iOS 模拟器测试（`IOSComposerFocusTests`），实测验证 `TabView + .assistantBottomAccessory` 展开后的 UIKit `UITextView` First Responder 激活与点击命中。
 
 使用 `xcodebuild` 验证 iOS 模拟器编译：
 

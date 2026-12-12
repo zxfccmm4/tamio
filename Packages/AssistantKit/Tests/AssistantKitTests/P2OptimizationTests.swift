@@ -29,7 +29,7 @@ final class P2OptimizationTests: XCTestCase {
     }
 
     /// Generates a valid minimal 16 kHz mono 16-bit PCM WAV buffer of `durationSeconds`.
-    private func makeMinimalWAVData(durationSeconds: Double = 1.0, sampleRate: UInt32 = 16_000) -> Data {
+    private func makeMinimalWAVData(durationSeconds: Double = 1.0, sampleRate: UInt32 = 16000) -> Data {
         let numChannels: UInt16 = 1
         let bitsPerSample: UInt16 = 16
         let byteRate = sampleRate * UInt32(numChannels) * UInt32(bitsPerSample / 8)
@@ -38,7 +38,7 @@ final class P2OptimizationTests: XCTestCase {
         let riffSize = 36 + dataSize
 
         var data = Data()
-        func appendLE<T: FixedWidthInteger>(_ value: T) {
+        func appendLE(_ value: some FixedWidthInteger) {
             var le = value.littleEndian
             withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
         }
@@ -213,7 +213,7 @@ final class P2OptimizationTests: XCTestCase {
             messages: messages,
             baseSystemPrompt: "System",
             tools: [],
-            tokenBudget: 32_000,
+            tokenBudget: 32000,
             includeUserMessageTimestamps: false
         )
         let anthropicConfig = AIProviderConfig(name: "Claude", kind: .anthropic, model: "claude-sonnet-4-20250514")
@@ -512,7 +512,7 @@ final class P2OptimizationTests: XCTestCase {
     // MARK: - Token Usage Formatting, Live Streaming Images & UI Helpers
 
     func testTokenUsageFormattingAndLiveStreamingImageTranscriptTail() throws {
-        let usage = LLMTokenUsage(promptTokens: 12_000, completionTokens: 450, cachedTokens: 9_600)
+        let usage = LLMTokenUsage(promptTokens: 12000, completionTokens: 450, cachedTokens: 9600)
         let summary = usage.compactSummaryText
         XCTAssertTrue(summary.contains("12.0K in"))
         XCTAssertTrue(summary.contains("450 out"))
@@ -624,8 +624,8 @@ private final class MockSearchTool: AssistantTool {
     }
 
     func execute(
-        _ arguments: AssistantToolArguments,
-        context: AssistantToolContext
+        _: AssistantToolArguments,
+        context _: AssistantToolContext
     ) async throws -> AssistantToolOutput {
         AssistantToolOutput(
             text: "Found Swift Concurrency documentation at reference [1].",
@@ -646,12 +646,12 @@ private final class MockLocalBackend: AssistantLLMBackend, @unchecked Sendable {
         self.generatedImage = generatedImage
     }
 
-    func capabilities(for modelID: String) -> AssistantModelCapabilities {
+    func capabilities(for _: String) -> AssistantModelCapabilities {
         [.visual, .auditory, .tools, .reasoning]
     }
 
     func streamCompletion(
-        request: AssistantLLMBackendRequest,
+        request _: AssistantLLMBackendRequest,
         onEvent: @escaping @Sendable (AssistantLLMBackendEvent) async -> Void
     ) async throws {
         try await queue.run {

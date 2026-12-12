@@ -10,17 +10,18 @@
 //
 
 import AssistantKit
+import CryptoKit
 import MarkdownParser
 import MarkdownView
 import SwiftUI
 
 #if os(macOS)
-import AppKit
+    import AppKit
 #elseif canImport(UIKit)
-import UIKit
-#if canImport(Translation)
-import Translation
-#endif
+    import UIKit
+    #if canImport(Translation)
+        import Translation
+    #endif
 #endif
 
 // MARK: - Extensible Code Block Actions
@@ -119,15 +120,30 @@ public enum AssistantMarkdownTheme {
     private struct CacheKey: Hashable {
         let compact: Bool
         let isDark: Bool
+        let bodyPointSizeHalf: Int
     }
 
     @MainActor
     private static var cache: [CacheKey: MarkdownTheme] = [:]
 
     @MainActor
+    static func currentBodyPointSizeHalf(compact: Bool) -> Int {
+        #if os(macOS)
+            let bodySize: CGFloat = compact ? 12.5 : 13.5
+        #elseif canImport(UIKit)
+            let preferred = UIFont.preferredFont(forTextStyle: compact ? .subheadline : .body).pointSize
+            let bodySize = compact ? min(preferred, 14.5) : preferred
+        #else
+            let bodySize: CGFloat = compact ? 12.5 : 13.5
+        #endif
+        return Int((bodySize * 2).rounded())
+    }
+
+    @MainActor
     public static func make(compact: Bool, colorScheme: ColorScheme) -> MarkdownTheme {
         let isDark = colorScheme == .dark
-        let key = CacheKey(compact: compact, isDark: isDark)
+        let bodyPointSizeHalf = currentBodyPointSizeHalf(compact: compact)
+        let key = CacheKey(compact: compact, isDark: isDark, bodyPointSizeHalf: bodyPointSizeHalf)
         if let hit = cache[key] {
             return hit
         }
@@ -135,62 +151,62 @@ public enum AssistantMarkdownTheme {
         var theme = MarkdownTheme()
 
         #if os(macOS)
-        let bodySize: CGFloat = compact ? 12.5 : 13.5
-        theme.align(to: bodySize)
-        theme.fonts.largeTitle = NSFont.systemFont(ofSize: bodySize + 3.5, weight: .bold)
-        theme.fonts.title = NSFont.systemFont(ofSize: bodySize + 1.5, weight: .semibold)
-        theme.fonts.code = NSFont.monospacedSystemFont(ofSize: compact ? 11.5 : 12.0, weight: .regular)
-        theme.fonts.codeInline = NSFont.monospacedSystemFont(ofSize: bodySize - 0.5, weight: .regular)
+            let bodySize: CGFloat = compact ? 12.5 : 13.5
+            theme.align(to: bodySize)
+            theme.fonts.largeTitle = NSFont.systemFont(ofSize: bodySize + 3.5, weight: .bold)
+            theme.fonts.title = NSFont.systemFont(ofSize: bodySize + 1.5, weight: .semibold)
+            theme.fonts.code = NSFont.monospacedSystemFont(ofSize: compact ? 11.5 : 12.0, weight: .regular)
+            theme.fonts.codeInline = NSFont.monospacedSystemFont(ofSize: bodySize - 0.5, weight: .regular)
 
-        let accent = isDark
-            ? NSColor(srgbRed: 0.52, green: 0.51, blue: 1.0, alpha: 1.0)
-            : NSColor(srgbRed: 0.29, green: 0.29, blue: 0.78, alpha: 1.0)
-        theme.colors.body = NSColor.labelColor
-        theme.colors.highlight = accent
-        theme.colors.emphasis = accent
-        theme.colors.selectionBackground = accent.withAlphaComponent(0.22)
-        theme.colors.code = NSColor.labelColor
-        theme.colors.codeBackground = isDark
-            ? NSColor.white.withAlphaComponent(0.09)
-            : NSColor.black.withAlphaComponent(0.055)
-        theme.colors.codeBlockBackground = isDark
-            ? NSColor.white.withAlphaComponent(0.075)
-            : NSColor.black.withAlphaComponent(0.04)
-        theme.colors.codeBlockBarBackground = isDark
-            ? NSColor.white.withAlphaComponent(0.06)
-            : NSColor.black.withAlphaComponent(0.035)
-        theme.table.headerBackgroundColor = isDark
-            ? NSColor.white.withAlphaComponent(0.07)
-            : NSColor.black.withAlphaComponent(0.045)
+            let accent = isDark
+                ? NSColor(srgbRed: 0.52, green: 0.51, blue: 1.0, alpha: 1.0)
+                : NSColor(srgbRed: 0.29, green: 0.29, blue: 0.78, alpha: 1.0)
+            theme.colors.body = NSColor.labelColor
+            theme.colors.highlight = accent
+            theme.colors.emphasis = accent
+            theme.colors.selectionBackground = accent.withAlphaComponent(0.22)
+            theme.colors.code = NSColor.labelColor
+            theme.colors.codeBackground = isDark
+                ? NSColor.white.withAlphaComponent(0.09)
+                : NSColor.black.withAlphaComponent(0.055)
+            theme.colors.codeBlockBackground = isDark
+                ? NSColor.white.withAlphaComponent(0.075)
+                : NSColor.black.withAlphaComponent(0.04)
+            theme.colors.codeBlockBarBackground = isDark
+                ? NSColor.white.withAlphaComponent(0.06)
+                : NSColor.black.withAlphaComponent(0.035)
+            theme.table.headerBackgroundColor = isDark
+                ? NSColor.white.withAlphaComponent(0.07)
+                : NSColor.black.withAlphaComponent(0.045)
         #elseif canImport(UIKit)
-        let preferred = UIFont.preferredFont(forTextStyle: compact ? .subheadline : .body).pointSize
-        let bodySize = compact ? min(preferred, 14.5) : preferred
-        theme.align(to: bodySize)
-        theme.fonts.largeTitle = UIFont.systemFont(ofSize: bodySize + 3.5, weight: .bold)
-        theme.fonts.title = UIFont.systemFont(ofSize: bodySize + 1.5, weight: .semibold)
-        theme.fonts.code = UIFont.monospacedSystemFont(ofSize: max(11.5, bodySize * 0.85), weight: .regular)
-        theme.fonts.codeInline = UIFont.monospacedSystemFont(ofSize: max(12.0, bodySize * 0.92), weight: .regular)
+            let preferred = UIFont.preferredFont(forTextStyle: compact ? .subheadline : .body).pointSize
+            let bodySize = compact ? min(preferred, 14.5) : preferred
+            theme.align(to: bodySize)
+            theme.fonts.largeTitle = UIFont.systemFont(ofSize: bodySize + 3.5, weight: .bold)
+            theme.fonts.title = UIFont.systemFont(ofSize: bodySize + 1.5, weight: .semibold)
+            theme.fonts.code = UIFont.monospacedSystemFont(ofSize: max(11.5, bodySize * 0.85), weight: .regular)
+            theme.fonts.codeInline = UIFont.monospacedSystemFont(ofSize: max(12.0, bodySize * 0.92), weight: .regular)
 
-        let accent = isDark
-            ? UIColor(red: 0.52, green: 0.51, blue: 1.0, alpha: 1.0)
-            : UIColor(red: 0.29, green: 0.29, blue: 0.78, alpha: 1.0)
-        theme.colors.body = UIColor.label
-        theme.colors.highlight = accent
-        theme.colors.emphasis = accent
-        theme.colors.selectionBackground = accent.withAlphaComponent(0.22)
-        theme.colors.code = UIColor.label
-        theme.colors.codeBackground = isDark
-            ? UIColor.white.withAlphaComponent(0.11)
-            : UIColor.black.withAlphaComponent(0.055)
-        theme.colors.codeBlockBackground = isDark
-            ? UIColor.white.withAlphaComponent(0.08)
-            : UIColor.black.withAlphaComponent(0.04)
-        theme.colors.codeBlockBarBackground = isDark
-            ? UIColor.white.withAlphaComponent(0.065)
-            : UIColor.black.withAlphaComponent(0.035)
-        theme.table.headerBackgroundColor = isDark
-            ? UIColor.white.withAlphaComponent(0.08)
-            : UIColor.secondarySystemBackground
+            let accent = isDark
+                ? UIColor(red: 0.52, green: 0.51, blue: 1.0, alpha: 1.0)
+                : UIColor(red: 0.29, green: 0.29, blue: 0.78, alpha: 1.0)
+            theme.colors.body = UIColor.label
+            theme.colors.highlight = accent
+            theme.colors.emphasis = accent
+            theme.colors.selectionBackground = accent.withAlphaComponent(0.22)
+            theme.colors.code = UIColor.label
+            theme.colors.codeBackground = isDark
+                ? UIColor.white.withAlphaComponent(0.11)
+                : UIColor.black.withAlphaComponent(0.055)
+            theme.colors.codeBlockBackground = isDark
+                ? UIColor.white.withAlphaComponent(0.08)
+                : UIColor.black.withAlphaComponent(0.04)
+            theme.colors.codeBlockBarBackground = isDark
+                ? UIColor.white.withAlphaComponent(0.065)
+                : UIColor.black.withAlphaComponent(0.035)
+            theme.table.headerBackgroundColor = isDark
+                ? UIColor.white.withAlphaComponent(0.08)
+                : UIColor.secondarySystemBackground
         #endif
 
         theme.spacings.paragraph = compact ? 10 : 14
@@ -204,46 +220,80 @@ public enum AssistantMarkdownTheme {
     }
 }
 
-// MARK: - Completed Content LRU Cache
+// MARK: - Completed Content Cache
 
 @MainActor
-private final class AssistantMarkdownContentCache {
+final class AssistantMarkdownContentCache {
     static let shared = AssistantMarkdownContentCache()
 
-    private struct Key: Hashable {
-        let text: String
+    private final class CacheKeyBox: NSObject {
+        /// Fixed 32-byte SHA-256 digest avoids pinning megabytes of duplicated
+        /// raw markdown strings inside `NSCache` keys while keeping O(1) equality.
+        let digest: Data
+        let utf8Count: Int
         let compact: Bool
         let isDark: Bool
+        let bodyPointSizeHalf: Int
+        private let cachedHash: Int
+
+        init(text: String, compact: Bool, isDark: Bool, bodyPointSizeHalf: Int) {
+            let utf8 = Data(text.utf8)
+            digest = Data(SHA256.hash(data: utf8))
+            utf8Count = utf8.count
+            self.compact = compact
+            self.isDark = isDark
+            self.bodyPointSizeHalf = bodyPointSizeHalf
+            var hasher = Hasher()
+            hasher.combine(digest)
+            hasher.combine(utf8Count)
+            hasher.combine(compact)
+            hasher.combine(isDark)
+            hasher.combine(bodyPointSizeHalf)
+            cachedHash = hasher.finalize()
+        }
+
+        override var hash: Int { cachedHash }
+
+        override func isEqual(_ object: Any?) -> Bool {
+            guard let other = object as? CacheKeyBox else { return false }
+            return cachedHash == other.cachedHash
+                && utf8Count == other.utf8Count
+                && compact == other.compact
+                && isDark == other.isDark
+                && bodyPointSizeHalf == other.bodyPointSizeHalf
+                && digest == other.digest
+        }
     }
 
-    private var storage: [Key: MarkdownContent] = [:]
-    private var order: [Key] = []
-    private let limit = 160
+    private final class ContentBox {
+        let content: MarkdownContent
+        init(_ content: MarkdownContent) { self.content = content }
+    }
+
+    private let cache: NSCache<CacheKeyBox, ContentBox> = {
+        let cache = NSCache<CacheKeyBox, ContentBox>()
+        cache.countLimit = 160
+        cache.totalCostLimit = 24 * 1024 * 1024
+        return cache
+    }()
+
+    private func makeKey(for text: String, compact: Bool, colorScheme: ColorScheme) -> CacheKeyBox {
+        CacheKeyBox(
+            text: text,
+            compact: compact,
+            isDark: colorScheme == .dark,
+            bodyPointSizeHalf: AssistantMarkdownTheme.currentBodyPointSizeHalf(compact: compact)
+        )
+    }
 
     func cachedContent(for text: String, compact: Bool, colorScheme: ColorScheme) -> MarkdownContent? {
-        let key = Key(text: text, compact: compact, isDark: colorScheme == .dark)
-        guard let hit = storage[key] else { return nil }
-        if let idx = order.firstIndex(of: key), idx != order.count - 1 {
-            order.remove(at: idx)
-            order.append(key)
-        }
-        return hit
+        cache.object(forKey: makeKey(for: text, compact: compact, colorScheme: colorScheme))?.content
     }
 
-    func store(_ content: MarkdownContent, for text: String, compact: Bool, colorScheme: ColorScheme, theme: MarkdownTheme? = nil) {
-        let key = Key(text: text, compact: compact, isDark: colorScheme == .dark)
-        if let theme {
-            content.prewarm(theme: theme)
-        }
-        storage[key] = content
-        if let idx = order.firstIndex(of: key) {
-            order.remove(at: idx)
-        }
-        order.append(key)
-        if order.count > limit {
-            let evicted = order.removeFirst()
-            storage.removeValue(forKey: evicted)
-        }
+    func store(_ content: MarkdownContent, for text: String, compact: Bool, colorScheme: ColorScheme) {
+        let key = makeKey(for: text, compact: compact, colorScheme: colorScheme)
+        let cost = max(1024, text.utf8.count * 12)
+        cache.setObject(ContentBox(content), forKey: key, cost: cost)
     }
 
     func content(for text: String, compact: Bool, colorScheme: ColorScheme, theme: MarkdownTheme) -> MarkdownContent {
@@ -251,7 +301,7 @@ private final class AssistantMarkdownContentCache {
             return hit
         }
         let built = MarkdownContent(markdown: text, theme: theme, isStreaming: false)
-        store(built, for: text, compact: compact, colorScheme: colorScheme, theme: theme)
+        store(built, for: text, compact: compact, colorScheme: colorScheme)
         return built
     }
 }
@@ -265,12 +315,20 @@ private final class WeakStreamViewBox: @unchecked Sendable {
 
 @MainActor
 final class AssistantMarkdownStreamView: MarkdownStreamView {
+    private static let decorationCacheKey: AnyHashable = "AssistantMarkdownStreamView"
+
     private var finishesStreamWhenStill = false
     private var revealObservation: NSKeyValueObservation?
     private var spokenTextNeedsRefresh = false
+    private var didSearchScrollView = false
+
+    override var inlineDecorationCacheKey: AnyHashable? {
+        Self.decorationCacheKey
+    }
 
     override init(viewProvider: ReusableViewProvider = .init()) {
         super.init(viewProvider: viewProvider)
+        defersLayoutDuringContentUpdate = true
         let box = WeakStreamViewBox(self)
         revealObservation = streamLabel.observe(\.isAnimating) { _, _ in
             Task { @MainActor in
@@ -315,201 +373,226 @@ final class AssistantMarkdownStreamView: MarkdownStreamView {
     }
 
     #if os(macOS)
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        bindNearestScrollView()
-        if !isStreaming {
-            updateSpokenAccessibilityIfReady()
-        }
-    }
-
-    override func layout() {
-        super.layout()
-        if trackedScrollView == nil {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            didSearchScrollView = false
             bindNearestScrollView()
-        }
-    }
-
-    private func bindNearestScrollView() {
-        var current: NSView? = superview
-        while let view = current {
-            if let scrollView = view as? NSScrollView {
-                trackedScrollView = scrollView
-                return
+            if !isStreaming {
+                updateSpokenAccessibilityIfReady()
             }
-            current = view.superview
         }
-    }
 
-    private func updateSpokenAccessibilityIfReady() {
-        guard window != nil, spokenTextNeedsRefresh else { return }
-        spokenTextNeedsRefresh = false
-        let spoken = Self.plainSpokenText(from: textLabelView.attributedText)
-        textLabelView.setAccessibilityLabel(spoken.isEmpty ? nil : spoken)
-    }
+        override func layout() {
+            super.layout()
+            if trackedScrollView == nil, !didSearchScrollView {
+                bindNearestScrollView()
+            }
+        }
+
+        private func bindNearestScrollView() {
+            didSearchScrollView = true
+            var current: NSView? = superview
+            while let view = current {
+                if let scrollView = view as? NSScrollView {
+                    trackedScrollView = scrollView
+                    return
+                }
+                current = view.superview
+            }
+        }
+
+        private func updateSpokenAccessibilityIfReady() {
+            guard window != nil, spokenTextNeedsRefresh else { return }
+            spokenTextNeedsRefresh = false
+            let spoken = Self.plainSpokenText(from: textLabelView.attributedText)
+            textLabelView.setAccessibilityLabel(spoken.isEmpty ? nil : spoken)
+        }
     #elseif canImport(UIKit)
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        bindNearestScrollView()
-        if !isStreaming {
-            updateSpokenAccessibilityIfReady()
-        }
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        if trackedScrollView == nil {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            didSearchScrollView = false
             bindNearestScrollView()
-        }
-    }
-
-    override func textLabelView(
-        _ label: TextLabelView,
-        editMenuForSelection selection: NSRange,
-        suggestedActions: [UIMenuElement]
-    ) -> UIMenu? {
-        AssistantSelectionEditMenu.buildMenu(for: label, selection: selection, suggestedActions: suggestedActions)
-    }
-
-    private func bindNearestScrollView() {
-        var current: UIView? = superview
-        while let view = current {
-            if let scrollView = view as? UIScrollView {
-                trackedScrollView = scrollView
-                return
+            if !isStreaming {
+                updateSpokenAccessibilityIfReady()
             }
-            current = view.superview
         }
-    }
 
-    private func updateSpokenAccessibilityIfReady() {
-        guard window != nil, spokenTextNeedsRefresh else { return }
-        spokenTextNeedsRefresh = false
-        let spoken = Self.plainSpokenText(from: textLabelView.attributedText)
-        textLabelView.isAccessibilityElement = !spoken.isEmpty
-        textLabelView.accessibilityLabel = spoken.isEmpty ? nil : spoken
-        textLabelView.accessibilityTraits = .staticText
-    }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if trackedScrollView == nil, !didSearchScrollView {
+                bindNearestScrollView()
+            }
+        }
+
+        override func textLabelView(
+            _ label: TextLabelView,
+            editMenuForSelection selection: NSRange,
+            suggestedActions: [UIMenuElement]
+        ) -> UIMenu? {
+            AssistantSelectionEditMenu.buildMenu(for: label, selection: selection, suggestedActions: suggestedActions)
+        }
+
+        private func bindNearestScrollView() {
+            didSearchScrollView = true
+            var current: UIView? = superview
+            while let view = current {
+                if let scrollView = view as? UIScrollView {
+                    trackedScrollView = scrollView
+                    return
+                }
+                current = view.superview
+            }
+        }
+
+        private func updateSpokenAccessibilityIfReady() {
+            guard window != nil, spokenTextNeedsRefresh else { return }
+            spokenTextNeedsRefresh = false
+            let spoken = Self.plainSpokenText(from: textLabelView.attributedText)
+            textLabelView.isAccessibilityElement = !spoken.isEmpty
+            textLabelView.accessibilityLabel = spoken.isEmpty ? nil : spoken
+            textLabelView.accessibilityTraits = .staticText
+        }
     #endif
 
     static func plainSpokenText(from attributed: NSAttributedString) -> String {
-        let cleaned = attributed.string
-            .replacingOccurrences(of: "\u{FFFC}", with: " ")
-            .replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned
+        let raw = attributed.string
+        guard !raw.isEmpty else { return "" }
+        var out = String()
+        out.reserveCapacity(raw.utf8.count)
+        var pendingSpace = false
+        var hasContent = false
+        for scalar in raw.unicodeScalars {
+            if scalar == "\u{FFFC}" || scalar == " " || scalar == "\t" {
+                if hasContent {
+                    pendingSpace = true
+                }
+            } else if !hasContent, CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                continue
+            } else {
+                if pendingSpace {
+                    out.append(" ")
+                    pendingSpace = false
+                }
+                hasContent = true
+                out.unicodeScalars.append(scalar)
+            }
+        }
+        while let last = out.unicodeScalars.last, CharacterSet.whitespacesAndNewlines.contains(last) {
+            out.unicodeScalars.removeLast()
+        }
+        return out
     }
 }
 
 #if canImport(UIKit)
-@MainActor
-private enum AssistantSelectionEditMenu {
-    static func buildMenu(
-        for label: TextLabelView,
-        selection: NSRange,
-        suggestedActions: [UIMenuElement]
-    ) -> UIMenu? {
-        let fullText = label.attributedText.string as NSString
-        guard selection.location != NSNotFound,
-              selection.length > 0,
-              selection.location <= fullText.length,
-              selection.length <= fullText.length - selection.location
-        else { return nil }
+    @MainActor
+    private enum AssistantSelectionEditMenu {
+        static func buildMenu(
+            for label: TextLabelView,
+            selection: NSRange,
+            suggestedActions: [UIMenuElement]
+        ) -> UIMenu? {
+            let fullText = label.attributedText.string as NSString
+            guard selection.location != NSNotFound,
+                  selection.length > 0,
+                  selection.location <= fullText.length,
+                  selection.length <= fullText.length - selection.location
+            else { return nil }
 
-        let selected = fullText
-            .substring(with: selection)
-            .replacingOccurrences(of: "\u{FFFC}", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !selected.isEmpty else { return nil }
+            let selected = fullText
+                .substring(with: selection)
+                .replacingOccurrences(of: "\u{FFFC}", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !selected.isEmpty else { return nil }
 
-        var extraActions: [UIAction] = []
-        extraActions.append(
-            UIAction(
-                title: String(localized: "Look Up", bundle: .module),
-                image: UIImage(systemName: "text.book.closed")
-            ) { [weak label] _ in
-                guard let label else { return }
-                present(UIReferenceLibraryViewController(term: selected), from: label)
-            }
-        )
-
-        #if canImport(Translation) && !targetEnvironment(macCatalyst)
-        if #available(iOS 17.4, *) {
+            var extraActions: [UIAction] = []
             extraActions.append(
                 UIAction(
-                    title: String(localized: "Translate", bundle: .module),
-                    image: UIImage(systemName: "character.bubble")
+                    title: String(localized: "Look Up", bundle: .module),
+                    image: UIImage(systemName: "text.book.closed")
                 ) { [weak label] _ in
-                    guard let label, let window = label.window else { return }
-                    let anchorInWindow = label.convert(selectionAnchorRect(for: label), to: window)
-                    let host = UIHostingController(
-                        rootView: AssistantSelectionTranslationSheet(text: selected, anchor: anchorInWindow)
-                    )
-                    host.modalPresentationStyle = .overFullScreen
-                    host.view.backgroundColor = .clear
-                    present(host, from: label, animated: false)
+                    guard let label else { return }
+                    present(UIReferenceLibraryViewController(term: selected), from: label)
                 }
             )
+
+            #if canImport(Translation) && !targetEnvironment(macCatalyst)
+                if #available(iOS 17.4, *) {
+                    extraActions.append(
+                        UIAction(
+                            title: String(localized: "Translate", bundle: .module),
+                            image: UIImage(systemName: "character.bubble")
+                        ) { [weak label] _ in
+                            guard let label, let window = label.window else { return }
+                            let anchorInWindow = label.convert(selectionAnchorRect(for: label), to: window)
+                            let host = UIHostingController(
+                                rootView: AssistantSelectionTranslationSheet(text: selected, anchor: anchorInWindow)
+                            )
+                            host.modalPresentationStyle = .overFullScreen
+                            host.view.backgroundColor = .clear
+                            present(host, from: label, animated: false)
+                        }
+                    )
+                }
+            #endif
+
+            extraActions.append(
+                UIAction(
+                    title: String(localized: "Share…", bundle: .module),
+                    image: UIImage(systemName: "square.and.arrow.up")
+                ) { [weak label] _ in
+                    guard let label else { return }
+                    let sheet = UIActivityViewController(activityItems: [selected], applicationActivities: nil)
+                    sheet.popoverPresentationController?.sourceView = label
+                    sheet.popoverPresentationController?.sourceRect = selectionAnchorRect(for: label)
+                    present(sheet, from: label)
+                }
+            )
+
+            return UIMenu(children: suggestedActions + [UIMenu(options: .displayInline, children: extraActions)])
         }
-        #endif
 
-        extraActions.append(
-            UIAction(
-                title: String(localized: "Share…", bundle: .module),
-                image: UIImage(systemName: "square.and.arrow.up")
-            ) { [weak label] _ in
-                guard let label else { return }
-                let sheet = UIActivityViewController(activityItems: [selected], applicationActivities: nil)
-                sheet.popoverPresentationController?.sourceView = label
-                sheet.popoverPresentationController?.sourceRect = selectionAnchorRect(for: label)
-                present(sheet, from: label)
-            }
-        )
-
-        return UIMenu(children: suggestedActions + [UIMenu(options: .displayInline, children: extraActions)])
-    }
-
-    private static func selectionAnchorRect(for label: TextLabelView) -> CGRect {
-        let visible = label.window.map { label.convert($0.bounds, from: $0).intersection(label.bounds) } ?? label.bounds
-        return visible.isNull || visible.isEmpty ? label.bounds : visible
-    }
-
-    private static func present(_ controller: UIViewController, from view: UIView, animated: Bool = true) {
-        guard let host = nearestViewController(for: view), host.presentedViewController == nil else { return }
-        host.present(controller, animated: animated)
-    }
-
-    private static func nearestViewController(for view: UIView) -> UIViewController? {
-        var responder: UIResponder? = view.next
-        while let current = responder {
-            if let vc = current as? UIViewController { return vc }
-            responder = current.next
+        private static func selectionAnchorRect(for label: TextLabelView) -> CGRect {
+            let visible = label.window.map { label.convert($0.bounds, from: $0).intersection(label.bounds) } ?? label.bounds
+            return visible.isNull || visible.isEmpty ? label.bounds : visible
         }
-        return nil
-    }
-}
 
-#if canImport(Translation) && !targetEnvironment(macCatalyst)
-@available(iOS 17.4, *)
-private struct AssistantSelectionTranslationSheet: View {
-    let text: String
-    let anchor: CGRect
-    @State private var isPresented = true
-    @Environment(\.dismiss) private var dismiss
+        private static func present(_ controller: UIViewController, from view: UIView, animated: Bool = true) {
+            guard let host = nearestViewController(for: view), host.presentedViewController == nil else { return }
+            host.present(controller, animated: animated)
+        }
 
-    var body: some View {
-        Color.clear
-            .frame(width: max(anchor.width, 1), height: max(anchor.height, 1))
-            .translationPresentation(isPresented: $isPresented, text: text)
-            .position(x: anchor.midX, y: anchor.midY)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .ignoresSafeArea()
-            .onChange(of: isPresented) { _, visible in
-                if !visible { dismiss() }
+        private static func nearestViewController(for view: UIView) -> UIViewController? {
+            var responder: UIResponder? = view.next
+            while let current = responder {
+                if let vc = current as? UIViewController { return vc }
+                responder = current.next
             }
+            return nil
+        }
     }
-}
-#endif
+
+    #if canImport(Translation) && !targetEnvironment(macCatalyst)
+        @available(iOS 17.4, *)
+        private struct AssistantSelectionTranslationSheet: View {
+            let text: String
+            let anchor: CGRect
+            @State private var isPresented = true
+            @Environment(\.dismiss) private var dismiss
+
+            var body: some View {
+                Color.clear
+                    .frame(width: max(anchor.width, 1), height: max(anchor.height, 1))
+                    .translationPresentation(isPresented: $isPresented, text: text)
+                    .position(x: anchor.midX, y: anchor.midY)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .ignoresSafeArea()
+                    .onChange(of: isPresented) { _, visible in
+                        if !visible { dismiss() }
+                    }
+            }
+        }
+    #endif
 #endif
 
 // MARK: - SwiftUI Wrapper
@@ -518,6 +601,9 @@ public struct AssistantMarkdownView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if canImport(UIKit)
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #endif
 
     let text: String
     var streamIdentity: AnyHashable
@@ -538,11 +624,14 @@ public struct AssistantMarkdownView: View {
         self.streamIdentity = streamIdentity
         self.isStreaming = isStreaming
         self.compact = compact
-        self.customTheme = theme
+        customTheme = theme
         self.codeActions = codeActions
     }
 
     public var body: some View {
+        #if canImport(UIKit)
+            let _ = dynamicTypeSize
+        #endif
         let resolvedTheme = customTheme ?? AssistantMarkdownTheme.make(compact: compact, colorScheme: colorScheme)
         AssistantMarkdownRepresentable(
             text: text,
@@ -563,92 +652,92 @@ public struct AssistantMarkdownView: View {
 // MARK: - Platform Representable + Coordinator
 
 #if os(macOS)
-private struct AssistantMarkdownRepresentable: NSViewRepresentable {
-    let text: String
-    let streamIdentity: AnyHashable
-    let isStreaming: Bool
-    let reduceMotion: Bool
-    let compact: Bool
-    let colorScheme: ColorScheme
-    let theme: MarkdownTheme
-    let usesDefaultThemeCache: Bool
-    let codeActions: AssistantMarkdownCodeActions
-    let onOpenURL: @MainActor (URL) -> Void
+    private struct AssistantMarkdownRepresentable: NSViewRepresentable {
+        let text: String
+        let streamIdentity: AnyHashable
+        let isStreaming: Bool
+        let reduceMotion: Bool
+        let compact: Bool
+        let colorScheme: ColorScheme
+        let theme: MarkdownTheme
+        let usesDefaultThemeCache: Bool
+        let codeActions: AssistantMarkdownCodeActions
+        let onOpenURL: @MainActor (URL) -> Void
 
-    func makeNSView(context: Context) -> AssistantMarkdownStreamView {
-        context.coordinator.makeStreamView(theme: theme, codeActions: codeActions, onOpenURL: onOpenURL)
-    }
+        func makeNSView(context: Context) -> AssistantMarkdownStreamView {
+            context.coordinator.makeStreamView(theme: theme, codeActions: codeActions, onOpenURL: onOpenURL)
+        }
 
-    func updateNSView(_ nsView: AssistantMarkdownStreamView, context: Context) {
-        context.coordinator.update(
-            nsView,
-            text: text,
-            identity: streamIdentity,
-            isStreaming: isStreaming,
-            reduceMotion: reduceMotion,
-            compact: compact,
-            colorScheme: colorScheme,
-            theme: theme,
-            usesDefaultThemeCache: usesDefaultThemeCache,
-            codeActions: codeActions,
-            onOpenURL: onOpenURL
-        )
-    }
+        func updateNSView(_ nsView: AssistantMarkdownStreamView, context: Context) {
+            context.coordinator.update(
+                nsView,
+                text: text,
+                identity: streamIdentity,
+                isStreaming: isStreaming,
+                reduceMotion: reduceMotion,
+                compact: compact,
+                colorScheme: colorScheme,
+                theme: theme,
+                usesDefaultThemeCache: usesDefaultThemeCache,
+                codeActions: codeActions,
+                onOpenURL: onOpenURL
+            )
+        }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: AssistantMarkdownStreamView, context: Context) -> CGSize? {
-        context.coordinator.sizeThatFits(proposal, for: nsView)
-    }
+        func sizeThatFits(_ proposal: ProposedViewSize, nsView: AssistantMarkdownStreamView, context: Context) -> CGSize? {
+            context.coordinator.sizeThatFits(proposal, for: nsView)
+        }
 
-    func makeCoordinator() -> AssistantMarkdownCoordinator {
-        AssistantMarkdownCoordinator()
+        func makeCoordinator() -> AssistantMarkdownCoordinator {
+            AssistantMarkdownCoordinator()
+        }
     }
-}
 #elseif canImport(UIKit)
-private struct AssistantMarkdownRepresentable: UIViewRepresentable {
-    let text: String
-    let streamIdentity: AnyHashable
-    let isStreaming: Bool
-    let reduceMotion: Bool
-    let compact: Bool
-    let colorScheme: ColorScheme
-    let theme: MarkdownTheme
-    let usesDefaultThemeCache: Bool
-    let codeActions: AssistantMarkdownCodeActions
-    let onOpenURL: @MainActor (URL) -> Void
+    private struct AssistantMarkdownRepresentable: UIViewRepresentable {
+        let text: String
+        let streamIdentity: AnyHashable
+        let isStreaming: Bool
+        let reduceMotion: Bool
+        let compact: Bool
+        let colorScheme: ColorScheme
+        let theme: MarkdownTheme
+        let usesDefaultThemeCache: Bool
+        let codeActions: AssistantMarkdownCodeActions
+        let onOpenURL: @MainActor (URL) -> Void
 
-    func makeUIView(context: Context) -> AssistantMarkdownStreamView {
-        context.coordinator.makeStreamView(theme: theme, codeActions: codeActions, onOpenURL: onOpenURL)
-    }
+        func makeUIView(context: Context) -> AssistantMarkdownStreamView {
+            context.coordinator.makeStreamView(theme: theme, codeActions: codeActions, onOpenURL: onOpenURL)
+        }
 
-    func updateUIView(_ uiView: AssistantMarkdownStreamView, context: Context) {
-        context.coordinator.update(
-            uiView,
-            text: text,
-            identity: streamIdentity,
-            isStreaming: isStreaming,
-            reduceMotion: reduceMotion,
-            compact: compact,
-            colorScheme: colorScheme,
-            theme: theme,
-            usesDefaultThemeCache: usesDefaultThemeCache,
-            codeActions: codeActions,
-            onOpenURL: onOpenURL
-        )
-    }
+        func updateUIView(_ uiView: AssistantMarkdownStreamView, context: Context) {
+            context.coordinator.update(
+                uiView,
+                text: text,
+                identity: streamIdentity,
+                isStreaming: isStreaming,
+                reduceMotion: reduceMotion,
+                compact: compact,
+                colorScheme: colorScheme,
+                theme: theme,
+                usesDefaultThemeCache: usesDefaultThemeCache,
+                codeActions: codeActions,
+                onOpenURL: onOpenURL
+            )
+        }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: AssistantMarkdownStreamView, context: Context) -> CGSize? {
-        context.coordinator.sizeThatFits(proposal, for: uiView)
-    }
+        func sizeThatFits(_ proposal: ProposedViewSize, uiView: AssistantMarkdownStreamView, context: Context) -> CGSize? {
+            context.coordinator.sizeThatFits(proposal, for: uiView)
+        }
 
-    func makeCoordinator() -> AssistantMarkdownCoordinator {
-        AssistantMarkdownCoordinator()
+        func makeCoordinator() -> AssistantMarkdownCoordinator {
+            AssistantMarkdownCoordinator()
+        }
     }
-}
 #endif
 
 @MainActor
 private final class AssistantMarkdownCoordinator: CodeBlockActionProvider {
-    private static let asyncParseThreshold = 1_200
+    private static let asyncParseThreshold = 1200
 
     var lastIdentity: AnyHashable?
     var lastText: String = ""
@@ -662,11 +751,21 @@ private final class AssistantMarkdownCoordinator: CodeBlockActionProvider {
     var codeActions = AssistantMarkdownCodeActions()
     var onOpenURL: (@MainActor (URL) -> Void)?
 
+    private struct StreamingParseRequest {
+        let text: String
+        let theme: MarkdownTheme
+        let reduceMotion: Bool
+        let generation: UInt64
+    }
+
     private var asyncParseTask: Task<Void, Never>?
+    private var inFlightStreamingTask: Task<Void, Never>?
+    private var pendingStreamingRequest: StreamingParseRequest?
     private var parseGeneration: UInt64 = 0
 
     deinit {
         asyncParseTask?.cancel()
+        inFlightStreamingTask?.cancel()
     }
 
     func makeStreamView(
@@ -683,7 +782,7 @@ private final class AssistantMarkdownCoordinator: CodeBlockActionProvider {
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         #if canImport(UIKit)
-        view.textLabelView.tiledDrawing = .init()
+            view.textLabelView.tiledDrawing = .init()
         #endif
 
         self.codeActions = codeActions
@@ -691,10 +790,9 @@ private final class AssistantMarkdownCoordinator: CodeBlockActionProvider {
         view.codeBlockActionProvider = codeActions.hasAnyAction ? self : nil
         view.linkHandler = { [weak self] payload, _, _ in
             guard let self else { return }
-            let url: URL?
-            switch payload {
-            case let .url(u): url = u
-            case let .string(s): url = URL(string: s)
+            let url: URL? = switch payload {
+            case let .url(u): u
+            case let .string(s): URL(string: s)
             }
             guard let url,
                   let scheme = url.scheme?.lowercased(),
@@ -755,6 +853,9 @@ private final class AssistantMarkdownCoordinator: CodeBlockActionProvider {
         if !isStreaming {
             asyncParseTask?.cancel()
             asyncParseTask = nil
+            inFlightStreamingTask?.cancel()
+            inFlightStreamingTask = nil
+            pendingStreamingRequest = nil
             parseGeneration &+= 1
 
             let applySettled: (MarkdownContent) -> Void = { content in
@@ -787,8 +888,7 @@ private final class AssistantMarkdownCoordinator: CodeBlockActionProvider {
                         content,
                         for: text,
                         compact: compact,
-                        colorScheme: colorScheme,
-                        theme: theme
+                        colorScheme: colorScheme
                     )
                 }
                 lastTheme = theme
@@ -796,7 +896,7 @@ private final class AssistantMarkdownCoordinator: CodeBlockActionProvider {
                 return
             }
 
-            if text.count >= Self.asyncParseThreshold, !identityChanged, lastTheme != nil {
+            if text.utf8.count >= Self.asyncParseThreshold, !identityChanged, lastTheme != nil {
                 let generation = parseGeneration
                 let themeCopy = theme
                 let textToParse = text
@@ -807,7 +907,7 @@ private final class AssistantMarkdownCoordinator: CodeBlockActionProvider {
                     guard !Task.isCancelled,
                           let self,
                           let view,
-                          self.parseGeneration == generation,
+                          parseGeneration == generation,
                           !self.lastIsStreaming
                     else { return }
                     let content = MarkdownContent(parserResult: result, theme: themeCopy)
@@ -816,20 +916,18 @@ private final class AssistantMarkdownCoordinator: CodeBlockActionProvider {
                             content,
                             for: textToParse,
                             compact: compact,
-                            colorScheme: colorScheme,
-                            theme: themeCopy
+                            colorScheme: colorScheme
                         )
                     }
-                    self.lastParsedText = textToParse
-                    self.lastParseResult = result
-                    self.lastTheme = themeCopy
+                    lastParsedText = textToParse
+                    lastParseResult = result
+                    lastTheme = themeCopy
                     if transitioningOutOfStream, !themeChanged {
                         view.setContent(content)
                         view.checkDeferredStreamCompletion()
                     } else {
                         view.setContentImmediately(content, theme: themeCopy)
                     }
-                    view.invalidateIntrinsicContentSize()
                 }
                 return
             }
@@ -851,6 +949,51 @@ private final class AssistantMarkdownCoordinator: CodeBlockActionProvider {
             return
         }
 
+        // Single-flight coalescing for long streaming replies: never cancel & respawn
+        // cmark on every 50ms token delta, and keep StreamingTail off the main thread.
+        if text.utf8.count >= Self.asyncParseThreshold, lastTheme != nil, !identityChanged {
+            asyncParseTask?.cancel()
+            asyncParseTask = nil
+            let request = StreamingParseRequest(
+                text: text,
+                theme: theme,
+                reduceMotion: reduceMotion,
+                generation: parseGeneration
+            )
+            pendingStreamingRequest = request
+            if inFlightStreamingTask == nil {
+                inFlightStreamingTask = Task { [weak self, weak view] in
+                    while let next = self?.pendingStreamingRequest {
+                        self?.pendingStreamingRequest = nil
+                        let textCopy = next.text
+                        let (parsedText, result) = await Task.detached(priority: .userInitiated) {
+                            let closed = MarkdownParser.StreamingTail(closing: textCopy).applied(to: textCopy)
+                            return (closed, MarkdownParser().parse(closed))
+                        }.value
+                        guard !Task.isCancelled,
+                              let self,
+                              let view,
+                              parseGeneration == next.generation,
+                              lastIsStreaming
+                        else { break }
+                        if parsedText != lastParsedText || lastTheme != next.theme {
+                            let content = MarkdownContent(parserResult: result, theme: next.theme)
+                            lastParsedText = parsedText
+                            lastParseResult = result
+                            lastTheme = next.theme
+                            if next.reduceMotion {
+                                view.setContentImmediately(content, theme: next.theme)
+                            } else {
+                                view.setContent(content)
+                            }
+                        }
+                    }
+                    self?.inFlightStreamingTask = nil
+                }
+            }
+            return
+        }
+
         let parsedText = MarkdownParser.StreamingTail(closing: text).applied(to: text)
         let reuseParse = !identityChanged && lastParsedText == parsedText ? lastParseResult : nil
         if reuseParse != nil, !themeChanged, !streamingChanged, !reduceMotionChanged {
@@ -868,48 +1011,22 @@ private final class AssistantMarkdownCoordinator: CodeBlockActionProvider {
             return
         }
 
-        if parsedText.count < Self.asyncParseThreshold || lastTheme == nil || identityChanged {
-            asyncParseTask?.cancel()
-            asyncParseTask = nil
-            parseGeneration &+= 1
-            let result = MarkdownParser().parse(parsedText)
-            let content = MarkdownContent(parserResult: result, theme: theme)
-            lastParsedText = parsedText
-            lastParseResult = result
-            if !identityChanged, !themeChanged, lastTheme != nil, !reduceMotion {
-                view.setContent(content)
-            } else {
-                view.setContentImmediately(content, theme: theme)
-            }
-            lastTheme = theme
+        asyncParseTask?.cancel()
+        asyncParseTask = nil
+        inFlightStreamingTask?.cancel()
+        inFlightStreamingTask = nil
+        pendingStreamingRequest = nil
+        parseGeneration &+= 1
+        let result = MarkdownParser().parse(parsedText)
+        let content = MarkdownContent(parserResult: result, theme: theme)
+        lastParsedText = parsedText
+        lastParseResult = result
+        if !identityChanged, !themeChanged, lastTheme != nil, !reduceMotion {
+            view.setContent(content)
         } else {
-            asyncParseTask?.cancel()
-            parseGeneration &+= 1
-            let generation = parseGeneration
-            let themeCopy = theme
-            let textToParse = parsedText
-            asyncParseTask = Task { [weak self, weak view] in
-                let result = await Task.detached(priority: .userInitiated) {
-                    MarkdownParser().parse(textToParse)
-                }.value
-                guard !Task.isCancelled,
-                      let self,
-                      let view,
-                      self.parseGeneration == generation,
-                      self.lastIsStreaming
-                else { return }
-                let content = MarkdownContent(parserResult: result, theme: themeCopy)
-                self.lastParsedText = textToParse
-                self.lastParseResult = result
-                self.lastTheme = themeCopy
-                if reduceMotion {
-                    view.setContentImmediately(content, theme: themeCopy)
-                } else {
-                    view.setContent(content)
-                }
-                view.invalidateIntrinsicContentSize()
-            }
+            view.setContentImmediately(content, theme: theme)
         }
+        lastTheme = theme
     }
 
     func codeBlockActions(forLanguage language: String?) -> [CodeBlockAction] {

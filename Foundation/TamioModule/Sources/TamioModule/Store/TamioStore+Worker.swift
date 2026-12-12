@@ -17,10 +17,31 @@ public extension TamioStore {
     /// Written only from the main-thread property observers.
     struct WorkerState: Sendable {
         var machines: [RDMachine] = []
+        var machinesByID: [RDMachine.ID: RDMachine] = [:]
         var identities: [RDIdentity] = []
+        var identitiesByID: [RDIdentity.ID: RDIdentity] = [:]
+        var autoAuthIdentities: [RDIdentity] = []
         var timeout: Int = 5
         var monitorInterval: Int = 3
         var terminalFontSize: Int = 14
+
+        mutating func updateMachines(_ list: [RDMachine]) {
+            machines = list
+            var map = [RDMachine.ID: RDMachine](minimumCapacity: list.count)
+            for m in list { map[m.id] = m }
+            machinesByID = map
+        }
+
+        mutating func updateIdentities(_ list: [RDIdentity]) {
+            identities = list
+            var map = [RDIdentity.ID: RDIdentity](minimumCapacity: list.count)
+            for id in list { map[id.id] = id }
+            identitiesByID = map
+            autoAuthIdentities = list
+                .filter { $0.authenticAutomatically && !$0.isPrivate }
+                // make sure not to reopen too many times
+                .sorted { $0.name < $1.name }
+        }
     }
 
     /// `timeoutNumber` for a shell built on a worker queue.
@@ -41,7 +62,7 @@ public extension TamioStore {
     /// `machineGroup[id]` from the worker snapshot: the machine, or the
     /// placeholder when it is gone.
     func workerMachine(for id: RDMachine.ID) -> RDMachine {
-        workerState.withLock { $0.machines.first(where: { $0.id == id }) ?? .init() }
+        workerState.withLock { $0.machinesByID[id] ?? .init() }
     }
 
     /// `associatedIdentity(for:)` from the worker snapshot: nil when the
@@ -51,18 +72,13 @@ public extension TamioStore {
               let uuid = UUID(uuidString: raw)
         else { return nil }
         return workerState.withLock { state in
-            let identity = state.identities.first(where: { $0.id == uuid }) ?? .init()
+            guard let identity = state.identitiesByID[uuid] else { return nil }
             return identity.hasCredentials ? identity : nil
         }
     }
 
     /// `identityGroupForAutoAuth` from the worker snapshot.
     var workerIdentitiesForAutoAuth: [RDIdentity] {
-        workerState.withLock {
-            $0.identities
-                .filter { $0.authenticAutomatically && !$0.isPrivate }
-                // make sure not to reopen too many times
-                .sorted { $0.name < $1.name }
-        }
+        workerState.withLock { $0.autoAuthIdentities }
     }
 }

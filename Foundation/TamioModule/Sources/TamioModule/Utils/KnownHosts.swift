@@ -79,6 +79,9 @@ public final class KnownHosts: @unchecked Sendable {
     private let defaults: UserDefaults
     private let storageKey: String
     private let lock = NSLock()
+    /// In-memory mirror of `defaults.dictionary(forKey: storageKey)` loaded
+    /// once on first access so hot SSH verification paths skip plist reads.
+    private var cachedEntries: [String: String]?
     /// The keys refused since launch, to tell the user what was offered.
     private var refused: [String: HostKey] = [:]
 
@@ -116,11 +119,11 @@ public final class KnownHosts: @unchecked Sendable {
         let name = Self.name(host: host, port: port)
         lock.lock()
         defer { lock.unlock() }
-        var saved = entries()
+        var saved = entriesLocked()
         guard let line = saved[name] else {
             saved[name] = Self.line(for: offered)
+            cachedEntries = saved
             defaults.set(saved, forKey: storageKey)
-        Self.announceChange()
             Self.announceChange()
             refused[name] = nil
             return true
@@ -136,7 +139,7 @@ public final class KnownHosts: @unchecked Sendable {
     public func savedKey(host: String, port: Int) -> HostKey? {
         lock.lock()
         defer { lock.unlock() }
-        return entries()[Self.name(host: host, port: port)].flatMap(Self.hostKey(from:))
+        return entriesLocked()[Self.name(host: host, port: port)].flatMap(Self.hostKey(from:))
     }
 
     /// The key the address offered that was refused, if one was since launch.
@@ -149,26 +152,34 @@ public final class KnownHosts: @unchecked Sendable {
     /// The next key the address presents is saved as its key.
     public func forget(host: String, port: Int) {
         let name = Self.name(host: host, port: port)
+        let didRemove: Bool
         lock.lock()
-        defer { lock.unlock() }
-        var saved = entries()
-        saved[name] = nil
+        var saved = entriesLocked()
+        didRemove = saved.removeValue(forKey: name) != nil
+        cachedEntries = saved
         defaults.set(saved, forKey: storageKey)
         refused[name] = nil
+        lock.unlock()
+        if didRemove {
+            Self.announceChange()
+            SSHConnectionPool.shared.evictAll()
+        }
     }
 
     public func forgetAll() {
         lock.lock()
-        defer { lock.unlock() }
+        cachedEntries = [:]
         defaults.removeObject(forKey: storageKey)
-        Self.announceChange()
         refused.removeAll()
+        lock.unlock()
+        Self.announceChange()
+        SSHConnectionPool.shared.evictAll()
     }
 
     public var count: Int {
         lock.lock()
         defer { lock.unlock() }
-        return entries().count
+        return entriesLocked().count
     }
 
     /// Why a connection to the address was refused, when its host key was the
@@ -197,23 +208,27 @@ public final class KnownHosts: @unchecked Sendable {
     public func syncEntries() -> [KnownHostEntry] {
         lock.lock()
         defer { lock.unlock() }
-        return entries().map { KnownHostEntry(name: $0.key, line: $0.value) }
+        return entriesLocked().map { KnownHostEntry(name: $0.key, line: $0.value) }
     }
 
     /// Keys saved or forgotten on another device.
     public func applySynced(put: [KnownHostEntry], remove: [UUID]) {
         guard !put.isEmpty || !remove.isEmpty else { return }
         lock.lock()
-        var saved = entries()
+        var saved = entriesLocked()
         let removed = Set(remove)
         for name in saved.keys where removed.contains(KnownHostEntry.id(for: name)) { saved[name] = nil }
         for entry in put { saved[entry.name] = entry.line }
+        cachedEntries = saved
         defaults.set(saved, forKey: storageKey)
         lock.unlock()
     }
 
-    private func entries() -> [String: String] {
-        defaults.dictionary(forKey: storageKey) as? [String: String] ?? [:]
+    private func entriesLocked() -> [String: String] {
+        if let cachedEntries { return cachedEntries }
+        let loaded = defaults.dictionary(forKey: storageKey) as? [String: String] ?? [:]
+        cachedEntries = loaded
+        return loaded
     }
 
     /// `[host]:port`, as known_hosts writes an address with a port.

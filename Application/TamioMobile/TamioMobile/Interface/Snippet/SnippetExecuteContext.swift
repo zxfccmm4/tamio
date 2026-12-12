@@ -7,8 +7,8 @@
 //
 
 import NSRemoteShell
-import TamioModule
 import SwiftUI
+import TamioModule
 import TamioTerminal
 
 class SnippetExecuteContext: ObservableObject {
@@ -31,7 +31,7 @@ class SnippetExecuteContext: ObservableObject {
         self.snippet = snippet
         self.machineGroup = machineGroup
         var buildTermUI = [TamioTerminalView]()
-        machineGroup.forEach { _ in
+        for _ in machineGroup {
             buildTermUI.append(.init())
         }
         terminalGroup = buildTermUI
@@ -120,7 +120,7 @@ class SnippetExecuteContext: ObservableObject {
         onMainThread { [self] in
             defer { updateProgress() }
             let index = machineGroup.firstIndex { $0.id == mid }
-            if let index = index {
+            if let index {
                 let shell = shellGroup[index]
                 SnippetExecuteContext.queue.async {
                     shell.requestDisconnectAndWait()

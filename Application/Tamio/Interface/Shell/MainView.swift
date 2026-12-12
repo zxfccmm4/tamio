@@ -7,9 +7,9 @@
 //
 
 import MachineStatusView
+import SwiftUI
 import TamioDesign
 import TamioModule
-import SwiftUI
 
 struct MainView: View {
     @EnvironmentObject var store: TamioStore

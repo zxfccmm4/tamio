@@ -57,12 +57,9 @@ public enum AssistantHistoryGrouping {
         calendar: Calendar = .current,
         now: Date = Date()
     ) -> [AssistantHistorySection] {
-        let filtered = conversations.filter { conv in
-            guard let searchMatchingIDs else { return true }
-            return searchMatchingIDs.contains(conv.id)
-        }
-
         let startOfToday = calendar.startOfDay(for: now)
+        let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? startOfToday.addingTimeInterval(86400)
+        let startOfYesterday = calendar.date(byAdding: .day, value: -1, to: startOfToday) ?? startOfToday.addingTimeInterval(-86400)
         let sevenDaysAgo = calendar.date(byAdding: .day, value: -7, to: startOfToday) ?? startOfToday
 
         var pinned: [AssistantConversation] = []
@@ -71,12 +68,15 @@ public enum AssistantHistoryGrouping {
         var previous7Days: [AssistantConversation] = []
         var older: [AssistantConversation] = []
 
-        for conv in filtered {
+        for conv in conversations {
+            if let searchMatchingIDs, !searchMatchingIDs.contains(conv.id) {
+                continue
+            }
             if conv.isPinned {
                 pinned.append(conv)
-            } else if calendar.isDateInToday(conv.updatedAt) {
+            } else if conv.updatedAt >= startOfToday, conv.updatedAt < startOfTomorrow {
                 today.append(conv)
-            } else if calendar.isDateInYesterday(conv.updatedAt) {
+            } else if conv.updatedAt >= startOfYesterday, conv.updatedAt < startOfToday {
                 yesterday.append(conv)
             } else if conv.updatedAt >= sevenDaysAgo {
                 previous7Days.append(conv)
@@ -86,6 +86,7 @@ public enum AssistantHistoryGrouping {
         }
 
         var result: [AssistantHistorySection] = []
+        result.reserveCapacity(5)
         if !pinned.isEmpty { result.append(AssistantHistorySection(bucket: .pinned, items: pinned)) }
         if !today.isEmpty { result.append(AssistantHistorySection(bucket: .today, items: today)) }
         if !yesterday.isEmpty { result.append(AssistantHistorySection(bucket: .yesterday, items: yesterday)) }

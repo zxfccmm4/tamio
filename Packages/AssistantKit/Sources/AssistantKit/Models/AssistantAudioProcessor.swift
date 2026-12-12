@@ -129,11 +129,10 @@ public nonisolated enum AssistantAudioProcessor {
     private static func buildAttachment(from processed: Result, name: String) -> AssistantAttachment {
         let sizeText = ByteCountFormatter.string(fromByteCount: Int64(processed.data.count), countStyle: .file)
         let formatLabel = processed.format.uppercased()
-        let subtitle: String
-        if let duration = processed.duration, duration > 0 {
-            subtitle = "\(formatDuration(duration)) · \(formatLabel) · \(sizeText)"
+        let subtitle = if let duration = processed.duration, duration > 0 {
+            "\(formatDuration(duration)) · \(formatLabel) · \(sizeText)"
         } else {
-            subtitle = "\(formatLabel) · \(sizeText)"
+            "\(formatLabel) · \(sizeText)"
         }
         return AssistantAttachment(
             kind: .audio,
@@ -151,8 +150,7 @@ public nonisolated enum AssistantAudioProcessor {
         suggestedExtension: String?,
         sourceURL: URL?
     ) -> Result? {
-        guard !data.isEmpty, data.count <= maxByteSize else { return nil }
-        guard let detected = detectFormat(data: data, suggestedExtension: suggestedExtension) else {
+        guard !data.isEmpty, data.count <= maxByteSize, let detected = detectFormat(data: data, suggestedExtension: suggestedExtension) else {
             return nil
         }
 
@@ -170,55 +168,65 @@ public nonisolated enum AssistantAudioProcessor {
         }
 
         // Convert containers like M4A/CAF/AIFF/AAC/FLAC to 16 kHz mono 16-bit PCM WAV when possible.
-        if let converted = convertToMonoPCM16WAV(data: data, ext: detected.format, existingURL: sourceURL) {
-            return converted
+        switch convertToMonoPCM16WAV(data: data, ext: detected.format, existingURL: sourceURL) {
+        case let .converted(result):
+            return result
+        case .unreadableSource:
+            return Result(
+                data: data,
+                format: detected.format,
+                mimeType: detected.mimeType,
+                duration: nil
+            )
+        case let .failed(duration):
+            return Result(
+                data: data,
+                format: detected.format,
+                mimeType: detected.mimeType,
+                duration: duration
+            )
         }
-
-        let fallbackDuration = probeDuration(data: data, ext: detected.format, existingURL: sourceURL)
-        return Result(
-            data: data,
-            format: detected.format,
-            mimeType: detected.mimeType,
-            duration: fallbackDuration
-        )
     }
 
     private static func detectMagicFormat(_ data: Data) -> (format: String, mimeType: String)? {
         guard data.count >= 4 else { return nil }
-        let bytes = [UInt8](data.prefix(12))
-        // RIFF....WAVE
-        if bytes.count >= 12,
-           bytes[0] == 0x52, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x46,
-           bytes[8] == 0x57, bytes[9] == 0x41, bytes[10] == 0x56, bytes[11] == 0x45
-        {
-            return ("wav", "audio/wav")
+        return data.withUnsafeBytes { raw -> (format: String, mimeType: String)? in
+            let count = raw.count
+            guard count >= 4 else { return nil }
+            // RIFF....WAVE
+            if count >= 12,
+               raw[0] == 0x52, raw[1] == 0x49, raw[2] == 0x46, raw[3] == 0x46,
+               raw[8] == 0x57, raw[9] == 0x41, raw[10] == 0x56, raw[11] == 0x45
+            {
+                return ("wav", "audio/wav")
+            }
+            // ID3 tag or MPEG Layer-3 frame sync
+            if (raw[0] == 0x49 && raw[1] == 0x44 && raw[2] == 0x33)
+                || (raw[0] == 0xFF && (raw[1] & 0xE0) == 0xE0)
+            {
+                return ("mp3", "audio/mpeg")
+            }
+            // OggS
+            if raw[0] == 0x4F, raw[1] == 0x67, raw[2] == 0x67, raw[3] == 0x53 {
+                return ("ogg", "audio/ogg")
+            }
+            // fLaC
+            if raw[0] == 0x66, raw[1] == 0x4C, raw[2] == 0x61, raw[3] == 0x43 {
+                return ("flac", "audio/flac")
+            }
+            // FORM....AIFF / AIFC
+            if count >= 12,
+               raw[0] == 0x46, raw[1] == 0x4F, raw[2] == 0x52, raw[3] == 0x4D,
+               raw[8] == 0x41, raw[9] == 0x49, raw[10] == 0x46
+            {
+                return ("aiff", "audio/aiff")
+            }
+            // caff
+            if raw[0] == 0x63, raw[1] == 0x61, raw[2] == 0x66, raw[3] == 0x66 {
+                return ("caf", "audio/x-caf")
+            }
+            return nil
         }
-        // ID3 tag or MPEG Layer-3 frame sync
-        if (bytes[0] == 0x49 && bytes[1] == 0x44 && bytes[2] == 0x33)
-            || (bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0)
-        {
-            return ("mp3", "audio/mpeg")
-        }
-        // OggS
-        if bytes[0] == 0x4F, bytes[1] == 0x67, bytes[2] == 0x67, bytes[3] == 0x53 {
-            return ("ogg", "audio/ogg")
-        }
-        // fLaC
-        if bytes[0] == 0x66, bytes[1] == 0x4C, bytes[2] == 0x61, bytes[3] == 0x43 {
-            return ("flac", "audio/flac")
-        }
-        // FORM....AIFF / AIFC
-        if bytes.count >= 12,
-           bytes[0] == 0x46, bytes[1] == 0x4F, bytes[2] == 0x52, bytes[3] == 0x4D,
-           bytes[8] == 0x41, bytes[9] == 0x49, bytes[10] == 0x46
-        {
-            return ("aiff", "audio/aiff")
-        }
-        // caff
-        if bytes[0] == 0x63, bytes[1] == 0x61, bytes[2] == 0x66, bytes[3] == 0x66 {
-            return ("caf", "audio/x-caf")
-        }
-        return nil
     }
 
     private static func formatInfo(forExtension ext: String) -> (format: String, mimeType: String)? {
@@ -239,39 +247,47 @@ public nonisolated enum AssistantAudioProcessor {
     /// Lightweight pure-Swift RIFF/WAVE header duration parser (works synchronously without disk I/O).
     public static func parseWAVDuration(_ data: Data) -> TimeInterval? {
         guard data.count >= 44 else { return nil }
-        let bytes = [UInt8](data)
-        guard bytes[0] == 0x52, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x46,
-              bytes[8] == 0x57, bytes[9] == 0x41, bytes[10] == 0x56, bytes[11] == 0x45
-        else { return nil }
+        return data.withUnsafeBytes { raw -> TimeInterval? in
+            let count = raw.count
+            guard count >= 44,
+                  raw[0] == 0x52, raw[1] == 0x49, raw[2] == 0x46, raw[3] == 0x46,
+                  raw[8] == 0x57, raw[9] == 0x41, raw[10] == 0x56, raw[11] == 0x45
+            else { return nil }
 
-        func readUInt32LE(at offset: Int) -> UInt32 {
-            UInt32(bytes[offset])
-                | (UInt32(bytes[offset + 1]) << 8)
-                | (UInt32(bytes[offset + 2]) << 16)
-                | (UInt32(bytes[offset + 3]) << 24)
-        }
-
-        var offset = 12
-        var byteRate: UInt32 = 0
-        var dataChunkSize: UInt32 = 0
-
-        while offset + 8 <= bytes.count {
-            let chunkSize = Int(readUInt32LE(at: offset + 4))
-            let chunkID = String(bytes: bytes[offset ..< (offset + 4)], encoding: .ascii)
-            let bodyStart = offset + 8
-            if chunkID == "fmt ", bodyStart + 12 <= bytes.count {
-                byteRate = readUInt32LE(at: bodyStart + 8)
-            } else if chunkID == "data" {
-                dataChunkSize = UInt32(min(chunkSize, max(0, bytes.count - bodyStart)))
-                break
+            func readUInt32LE(at offset: Int) -> UInt32 {
+                UInt32(raw[offset])
+                    | (UInt32(raw[offset + 1]) << 8)
+                    | (UInt32(raw[offset + 2]) << 16)
+                    | (UInt32(raw[offset + 3]) << 24)
             }
-            let padded = chunkSize + (chunkSize % 2)
-            guard padded >= 0, bodyStart + padded > offset else { break }
-            offset = bodyStart + padded
-        }
 
-        guard byteRate > 0, dataChunkSize > 0 else { return nil }
-        return TimeInterval(dataChunkSize) / TimeInterval(byteRate)
+            var offset = 12
+            var byteRate: UInt32 = 0
+            var dataChunkSize: UInt32 = 0
+
+            while offset + 8 <= count {
+                let chunkSize = Int(readUInt32LE(at: offset + 4))
+                let bodyStart = offset + 8
+                // "fmt "
+                if raw[offset] == 0x66, raw[offset + 1] == 0x6D, raw[offset + 2] == 0x74, raw[offset + 3] == 0x20,
+                   bodyStart + 12 <= count
+                {
+                    byteRate = readUInt32LE(at: bodyStart + 8)
+                } else if raw[offset] == 0x64, raw[offset + 1] == 0x61, raw[offset + 2] == 0x74, raw[offset + 3] == 0x61 {
+                    // "data"
+                    dataChunkSize = UInt32(min(chunkSize, max(0, count - bodyStart)))
+                    break
+                }
+                let (padded, padOverflow) = chunkSize.addingReportingOverflow(chunkSize & 1)
+                guard !padOverflow, padded >= 0 else { break }
+                let (nextOffset, nextOverflow) = bodyStart.addingReportingOverflow(padded)
+                guard !nextOverflow, nextOffset > offset else { break }
+                offset = nextOffset
+            }
+
+            guard byteRate > 0, dataChunkSize > 0 else { return nil }
+            return TimeInterval(dataChunkSize) / TimeInterval(byteRate)
+        }
     }
 
     private static func probeDuration(data: Data, ext: String, existingURL: URL?) -> TimeInterval? {
@@ -292,11 +308,17 @@ public nonisolated enum AssistantAudioProcessor {
         return TimeInterval(file.length) / rate
     }
 
+    private enum ConversionOutcome {
+        case converted(Result)
+        case unreadableSource
+        case failed(duration: TimeInterval?)
+    }
+
     private static func convertToMonoPCM16WAV(
         data: Data,
         ext: String,
         existingURL: URL?
-    ) -> Result? {
+    ) -> ConversionOutcome {
         let inputURL: URL
         var ownsTempInput = false
         if let existingURL {
@@ -304,7 +326,7 @@ public nonisolated enum AssistantAudioProcessor {
         } else {
             inputURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent("assistantkit-audio-in-\(UUID().uuidString).\(ext)")
-            guard (try? data.write(to: inputURL)) != nil else { return nil }
+            guard (try? data.write(to: inputURL)) != nil else { return .unreadableSource }
             ownsTempInput = true
         }
         let outputURL = FileManager.default.temporaryDirectory
@@ -314,86 +336,104 @@ public nonisolated enum AssistantAudioProcessor {
             try? FileManager.default.removeItem(at: outputURL)
         }
 
-        guard let sourceFile = try? AVAudioFile(forReading: inputURL) else { return nil }
+        guard let sourceFile = try? AVAudioFile(forReading: inputURL) else { return .unreadableSource }
         let sourceFormat = sourceFile.processingFormat
         let duration: TimeInterval? = sourceFormat.sampleRate > 0 && sourceFile.length > 0
             ? TimeInterval(sourceFile.length) / sourceFormat.sampleRate
             : nil
 
-        let targetSampleRate: Double = min(sourceFormat.sampleRate, 16_000)
+        let targetSampleRate: Double = min(sourceFormat.sampleRate, 16000)
         guard let targetFormat = AVAudioFormat(
-            commonFormat: .pcmFormatInt16,
-            sampleRate: targetSampleRate > 0 ? targetSampleRate : 16_000,
-            channels: 1,
-            interleaved: true
-        ),
-            let converter = AVAudioConverter(from: sourceFormat, to: targetFormat),
-            let outputFile = try? AVAudioFile(
+                  commonFormat: .pcmFormatInt16,
+                  sampleRate: targetSampleRate > 0 ? targetSampleRate : 16000,
+                  channels: 1,
+                  interleaved: true
+              ),
+              let converter = AVAudioConverter(from: sourceFormat, to: targetFormat)
+        else { return .failed(duration: duration) }
+
+        let inputChunkFrames: AVAudioFrameCount = 8192
+        guard let inputBuffer = AVAudioPCMBuffer(pcmFormat: sourceFormat, frameCapacity: inputChunkFrames) else {
+            return .failed(duration: duration)
+        }
+        let ratio = targetFormat.sampleRate / max(1, sourceFormat.sampleRate)
+        let outputChunkFrames = max(AVAudioFrameCount(1024), AVAudioFrameCount(Double(inputChunkFrames) * ratio) + 512)
+        guard let outputBuffer = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: outputChunkFrames) else {
+            return .failed(duration: duration)
+        }
+
+        var writtenPCMBytes = 0
+        let maxPCMBytes = max(0, maxByteSize - 44)
+        var conversionSucceeded = true
+
+        do {
+            let outputFile = try AVAudioFile(
                 forWriting: outputURL,
                 settings: targetFormat.settings,
                 commonFormat: .pcmFormatInt16,
                 interleaved: true
             )
-        else { return nil }
-
-        let inputChunkFrames: AVAudioFrameCount = 8192
-        guard let inputBuffer = AVAudioPCMBuffer(pcmFormat: sourceFormat, frameCapacity: inputChunkFrames) else {
-            return nil
-        }
-        let ratio = targetFormat.sampleRate / max(1, sourceFormat.sampleRate)
-        let outputChunkFrames = max(AVAudioFrameCount(1024), AVAudioFrameCount(Double(inputChunkFrames) * ratio) + 512)
-        guard let outputBuffer = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: outputChunkFrames) else {
-            return nil
-        }
-
-        var reachedEOF = false
-        while !reachedEOF {
-            outputBuffer.frameLength = 0
-            var convError: NSError?
-            let status = converter.convert(to: outputBuffer, error: &convError) { _, outStatus in
-                if reachedEOF {
-                    outStatus.pointee = .endOfStream
-                    return nil
-                }
-                do {
-                    inputBuffer.frameLength = 0
-                    try sourceFile.read(into: inputBuffer)
-                    if inputBuffer.frameLength == 0 {
+            var reachedEOF = false
+            while !reachedEOF {
+                outputBuffer.frameLength = 0
+                var convError: NSError?
+                let status = converter.convert(to: outputBuffer, error: &convError) { _, outStatus in
+                    if reachedEOF {
+                        outStatus.pointee = .endOfStream
+                        return nil
+                    }
+                    do {
+                        inputBuffer.frameLength = 0
+                        try sourceFile.read(into: inputBuffer)
+                        if inputBuffer.frameLength == 0 {
+                            reachedEOF = true
+                            outStatus.pointee = .endOfStream
+                            return nil
+                        }
+                        outStatus.pointee = .haveData
+                        return inputBuffer
+                    } catch {
                         reachedEOF = true
                         outStatus.pointee = .endOfStream
                         return nil
                     }
-                    outStatus.pointee = .haveData
-                    return inputBuffer
-                } catch {
-                    reachedEOF = true
-                    outStatus.pointee = .endOfStream
-                    return nil
                 }
-            }
-            if convError != nil { return nil }
-            if outputBuffer.frameLength > 0 {
-                do {
+                if convError != nil {
+                    conversionSucceeded = false
+                    break
+                }
+                if outputBuffer.frameLength > 0 {
+                    // Mono 16-bit PCM writes 2 bytes per frame.
+                    writtenPCMBytes += Int(outputBuffer.frameLength) * 2
+                    if writtenPCMBytes > maxPCMBytes {
+                        conversionSucceeded = false
+                        break
+                    }
                     try outputFile.write(from: outputBuffer)
-                } catch {
-                    return nil
+                }
+                if status == .endOfStream || status == .error {
+                    if status == .error { conversionSucceeded = false }
+                    break
                 }
             }
-            if status == .endOfStream || status == .error {
-                break
-            }
+            // `outputFile` closes and flushes finalized RIFF/WAVE header sizes on scope exit.
+        } catch {
+            return .failed(duration: duration)
         }
 
-        guard let wavData = try? Data(contentsOf: outputURL),
+        guard conversionSucceeded,
+              let wavData = try? Data(contentsOf: outputURL),
               !wavData.isEmpty,
               wavData.count <= maxByteSize
-        else { return nil }
+        else { return .failed(duration: duration) }
 
-        return Result(
-            data: wavData,
-            format: "wav",
-            mimeType: "audio/wav",
-            duration: duration ?? parseWAVDuration(wavData)
+        return .converted(
+            Result(
+                data: wavData,
+                format: "wav",
+                mimeType: "audio/wav",
+                duration: duration ?? parseWAVDuration(wavData)
+            )
         )
     }
 }

@@ -91,13 +91,14 @@ struct EditMachineView: View {
         let typed = draft.username.trimmingCharacters(in: .whitespaces)
         return typed.isEmpty ? RDMachine.defaultUsername : typed
     }
+
     private var portIsValid: Bool { UInt16(draft.port).map { $0 > 0 } ?? false }
     private var canSave: Bool { !trimmedAddress.isEmpty && portIsValid }
     private var isDirty: Bool { draft != loaded }
 
     private static func makeKeyTitle(_ identity: RDIdentity) -> String {
         let agent = identity.agentName.flatMap { identity.displayName.contains($0) ? nil : $0 }
-        return [identity.displayName, agent, identity.keyAlgorithm?.uppercased()].compactMap { $0 }.joined(separator: " · ")
+        return [identity.displayName, agent, identity.keyAlgorithm?.uppercased()].compactMap(\.self).joined(separator: " · ")
     }
 
     private func reloadSnapshots() {
@@ -133,15 +134,16 @@ struct EditMachineView: View {
 
     private var credentialBadgeLabel: String {
         switch draft.credential {
-        case .password: return String(localized: "Password")
-        case .key: return String(localized: "SSH Key")
-        case .none: return String(localized: "None")
+        case .password: String(localized: "Password")
+        case .key: String(localized: "SSH Key")
+        case .none: String(localized: "None")
         }
     }
 
     var body: some View {
         List {
             // MARK: Live Connection Preview Card
+
             Section {
                 HStack(spacing: 12) {
                     AppleFeatureBadge(systemImage: "server.rack", tint: .blue, size: 42)
@@ -169,6 +171,7 @@ struct EditMachineView: View {
             }
 
             // MARK: Connection (Host, Port, Username)
+
             Section {
                 HStack(spacing: 12) {
                     fieldLabel("Host", icon: "network", tint: .blue)
@@ -214,6 +217,7 @@ struct EditMachineView: View {
             }
 
             // MARK: Credentials
+
             Section {
                 Picker("Sign in with", selection: $draft.credential) {
                     Text("Password").tag(MobileServerDraft.Credential.password)
@@ -315,6 +319,7 @@ struct EditMachineView: View {
             }
 
             // MARK: Organization (Label, Group, Tags)
+
             Section("General") {
                 HStack(spacing: 12) {
                     fieldLabel("Label", icon: "tag.fill", tint: .purple)
@@ -374,6 +379,7 @@ struct EditMachineView: View {
             }
 
             // MARK: Notes & VPS Renewal
+
             Section("Notes & VPS Renewal") {
                 TextField("Notes / Comment (shown on card & detail)", text: $draft.comment, axis: .vertical)
                     .lineLimit(1 ... 4)
@@ -431,6 +437,7 @@ struct EditMachineView: View {
             }
 
             // MARK: Advanced
+
             Section {
                 DisclosureGroup(isExpanded: $showsAdvanced) {
                     HStack(spacing: 12) {
@@ -508,6 +515,7 @@ struct EditMachineView: View {
             }
 
             // MARK: Primary Action & Delete
+
             Section {
                 Button {
                     connect()
@@ -888,7 +896,7 @@ struct EditMachineView: View {
                         : refused
                 } else {
                     credentialsError = [String(localized: "\(host) did not let \(username) in without a password or key."), wanted]
-                        .compactMap { $0 }
+                        .compactMap(\.self)
                         .joined(separator: " ")
                 }
             }

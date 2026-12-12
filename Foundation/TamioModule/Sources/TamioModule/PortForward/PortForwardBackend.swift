@@ -78,7 +78,7 @@ public final class PortForwardBackend: ObservableObject {
     public func endSession(withPortForwardID pid: RDPortForward.ID) {
         let index = container.firstIndex { $0.info.id == pid }
         putStatus(for: pid, with: .terminating)
-        if let index = index {
+        if let index {
             let context = container.remove(at: index)
             context.terminate()
         }

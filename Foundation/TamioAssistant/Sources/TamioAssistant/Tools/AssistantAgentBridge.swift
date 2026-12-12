@@ -49,6 +49,7 @@ public final class AssistantPlatformHooks {
 @Observable
 public final class AssistantAgentBridge: AgentEnvironment {
     public static let shared = AssistantAgentBridge()
+    private static let iso8601Formatter = ISO8601DateFormatter()
 
     /// Kept true while any assistant view or terminal copilot is active.
     public var inlineApprovalActive = false
@@ -59,7 +60,7 @@ public final class AssistantAgentBridge: AgentEnvironment {
         if let hook = AssistantPlatformHooks.shared.onInstallInlineApprovalBridge {
             hook { [weak self] request in
                 guard let self, AssistantTaskContext.conversationID != nil else { return nil }
-                return await self.approve(request)
+                return await approve(request)
             }
         } else {
             AgentServer.shared.environment = self
@@ -178,7 +179,7 @@ public final class AssistantAgentBridge: AgentEnvironment {
             "networkDownBytesPerSecond": number(Double(physical.map(\.rxBytesPerSec).reduce(0, +))),
             "trafficSinceBootUpBytes": number(Double(physical.map(\.txBytesTotal).reduce(0, +))),
             "trafficSinceBootDownBytes": number(Double(physical.map(\.rxBytesTotal).reduce(0, +))),
-            "updated": .string(session.lastUpdate.map { ISO8601DateFormatter().string(from: $0) } ?? ""),
+            "updated": .string(session.lastUpdate.map { Self.iso8601Formatter.string(from: $0) } ?? ""),
         ]
     }
 

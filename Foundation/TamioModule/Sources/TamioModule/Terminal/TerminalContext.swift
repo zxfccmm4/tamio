@@ -34,9 +34,9 @@ open class TerminalContext: ObservableObject, Identifiable, Equatable {
 
     public var navigationTitle: String {
         switch remoteType {
-        case .machine: return machine.shortDescription(withComment: false)
-        case .command: return command?.command ?? String(localized: "Unknown Command")
-        case .local: return String(localized: "This Mac")
+        case .machine: machine.shortDescription(withComment: false)
+        case .command: command?.command ?? String(localized: "Unknown Command")
+        case .local: String(localized: "This Mac")
         }
     }
 
@@ -47,7 +47,7 @@ open class TerminalContext: ObservableObject, Identifiable, Equatable {
     @Published public var destroyedSession = false {
         didSet {
             if destroyedSession {
-                shell.destroyPermanently()
+                existingShell?.destroyPermanently()
             }
         }
     }
@@ -58,7 +58,7 @@ open class TerminalContext: ObservableObject, Identifiable, Equatable {
     /// before the terminal is left closed with Reconnect.
     public static let reconnectAttempts = 3
     /// A variable so a test need not wait ten seconds an attempt.
-    nonisolated(unsafe) public static var reconnectDelay: TimeInterval = 10
+    public nonisolated(unsafe) static var reconnectDelay: TimeInterval = 10
     private var reconnectAttempt = 0
     /// Set once the user has closed the session: a drop after that is not
     /// reconnected.
@@ -75,7 +75,7 @@ open class TerminalContext: ObservableObject, Identifiable, Equatable {
 
     /// The folder the shell last reported, when it reports one.
     @Published public private(set) var workingDirectory: String?
-    /// Main thread only, like the writes to the surface.
+    private let metadataLock = NSLock()
     private var directoryReader = WorkingDirectoryReader()
     private var promptStateReader = PromptStateReader()
     private var isAtIdlePrompt = false
@@ -102,7 +102,29 @@ open class TerminalContext: ObservableObject, Identifiable, Equatable {
 
     public let machine: RDMachine
     public let command: SSHCommandReader?
-    public var shell: NSRemoteShell = .init()
+    private let shellLock = NSLock()
+    private var _shell: NSRemoteShell?
+    /// Lazily instantiated so `.local` Ghostty shells never spin up an idle
+    /// NSRemoteShell event-loop thread.
+    public var shell: NSRemoteShell {
+        get {
+            shellLock.lock()
+            defer { shellLock.unlock() }
+            if let existing = _shell { return existing }
+            let created = NSRemoteShell()
+            _shell = created
+            return created
+        }
+        set {
+            shellLock.lock()
+            _shell = newValue
+            shellLock.unlock()
+        }
+    }
+
+    private var existingShell: NSRemoteShell? {
+        shellLock.withLock { _shell }
+    }
 
     /// The renderer this session writes output to and takes input from.
     public let surface: TerminalSessionSurface
@@ -157,7 +179,7 @@ open class TerminalContext: ObservableObject, Identifiable, Equatable {
         stateAccessLock.lock()
         _terminalSize = size
         stateAccessLock.unlock()
-        shell.explicitRequestStatusPickup()
+        existingShell?.explicitRequestStatusPickup()
     }
 
     private var _dataBuffer: String = ""
@@ -172,20 +194,22 @@ open class TerminalContext: ObservableObject, Identifiable, Equatable {
     }
 
     public func insertBuffer(_ str: String) {
-        bufferAccessLock.lock()
-        defer { bufferAccessLock.unlock() }
         guard !closed else { return }
+        bufferAccessLock.lock()
         _dataBuffer += str
-        onMainThread { [weak self] in
-            if str.contains("\r") || str.contains("\n") {
+        bufferAccessLock.unlock()
+        if str.contains("\r") || str.contains("\n") {
+            onMainThread { [weak self] in
                 self?.isAtIdlePrompt = false
                 self?.hasTypedSincePrompt = false
-            } else if !str.isEmpty {
+            }
+        } else if !str.isEmpty {
+            onMainThread { [weak self] in
                 self?.hasTypedSincePrompt = true
             }
         }
         Self.queue.async { [weak self] in
-            self?.shell.explicitRequestStatusPickup()
+            self?.existingShell?.explicitRequestStatusPickup()
         }
     }
 
@@ -413,12 +437,12 @@ open class TerminalContext: ObservableObject, Identifiable, Equatable {
         } withWriteDataBuffer: { [weak self] in
             self?.getBuffer() ?? ""
         } withOutputDataBuffer: { [weak self] output in
-            // The main queue is FIFO, so writes stay ordered without
-            // blocking the shell IO thread on the UI run loop.
-            onMainThread {
-                self?.surface.write(output)
-                self?.readDirectory(in: output)
-            }
+            // Feed Ghostty directly off the main thread (TSEventLoop invokes
+            // this callback sequentially per channel), hopping to main only
+            // when OSC 7 / OSC 133 shell metadata actually changes.
+            guard let self else { return }
+            surface.write(output)
+            processOutputMetadata(output)
         } withContinuationHandler: { [weak self] in
             self?.continueDecision ?? false
         }
@@ -453,16 +477,25 @@ open class TerminalContext: ObservableObject, Identifiable, Equatable {
         }
     }
 
-    private func readDirectory(in output: String) {
-        if let promptReady = promptStateReader.read(output) {
-            isAtIdlePrompt = promptReady
-            if promptReady { hasTypedSincePrompt = false }
+    private func processOutputMetadata(_ output: String) {
+        metadataLock.lock()
+        let promptReady = promptStateReader.read(output)
+        let path = directoryReader.read(output)
+        metadataLock.unlock()
+        guard promptReady != nil || path != nil else { return }
+        onMainThread { [weak self] in
+            guard let self else { return }
+            if let promptReady {
+                isAtIdlePrompt = promptReady
+                if promptReady { hasTypedSincePrompt = false }
+            }
+            if let path, path != workingDirectory {
+                workingDirectory = path
+                guard remoteType == .machine else { return }
+                let machine = machine.id
+                MainActor.assumeIsolated { TerminalDirectories.shared.report(path, for: machine) }
+            }
         }
-        guard let path = directoryReader.read(output), path != workingDirectory else { return }
-        workingDirectory = path
-        guard remoteType == .machine else { return }
-        let machine = machine.id
-        MainActor.assumeIsolated { TerminalDirectories.shared.report(path, for: machine) }
     }
 
     public func processShutdown(exitFromShell: Bool = false) {
@@ -486,14 +519,15 @@ open class TerminalContext: ObservableObject, Identifiable, Equatable {
             putInformation("")
             putInformation(String(localized: "[*] Connection Closed"))
         }
-        if let lastError = shell.getLastError() {
+        if let lastError = existingShell?.getLastError() {
             putInformation(String(localized: "[i] Last Error Provided By Backend"))
             putInformation("    " + lastError)
         }
         continueDecision = false
-        let shell = shell
-        Self.queue.async { [weak shell] in
-            shell?.requestDisconnectAndWait()
+        if let shell = existingShell {
+            Self.queue.async { [weak shell] in
+                shell?.requestDisconnectAndWait()
+            }
         }
     }
 }

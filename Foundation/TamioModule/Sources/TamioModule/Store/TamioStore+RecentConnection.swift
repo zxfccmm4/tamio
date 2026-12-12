@@ -1,5 +1,5 @@
 //
-//  TamioStore.swift
+//  TamioStore+RecentConnection.swift
 //  Tamio
 //
 //  Created by Lakr Aream on 2022/3/1.
@@ -8,13 +8,13 @@
 import Foundation
 
 public extension TamioStore {
-    enum RecentConnection: Codable, Equatable, Identifiable {
+    enum RecentConnection: Codable, Equatable, Identifiable, Sendable {
         public var id: String {
             switch self {
             case let .command(command):
-                return command.command
+                command.command
             case let .machine(machine):
-                return machine.uuidString
+                machine.uuidString
             }
         }
 
@@ -43,8 +43,8 @@ public extension TamioStore {
         let build = recentRecord
             .filter { record in
                 switch record {
-                case .command: return true
-                case let .machine(machine): return machineGroup[machine].isNotPlaceholder()
+                case .command: true
+                case let .machine(machine): machineGroup[machine].isNotPlaceholder()
                 }
             }
         onMainThread {

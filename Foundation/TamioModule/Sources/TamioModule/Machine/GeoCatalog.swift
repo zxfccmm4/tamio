@@ -120,15 +120,11 @@ public enum GeoCatalog {
         // 2. Alphabetic tokens: exact city names, 3-letter IATA / cloud codes, and uppercase-only codes
         let words = trimmed.split(whereSeparator: { !$0.isLetter }).map(String.init)
         for word in words {
-            if word == word.uppercased(), let upperLoc = cityUppercaseTokenMap[word] {
-                if expected == nil || upperLoc.regionCode == expected {
-                    return upperLoc
-                }
+            if word == word.uppercased(), let upperLoc = cityUppercaseTokenMap[word], expected == nil || upperLoc.regionCode == expected {
+                return upperLoc
             }
-            if let exactLoc = cityExactTokenMap[word.lowercased()] {
-                if expected == nil || exactLoc.regionCode == expected {
-                    return exactLoc
-                }
+            if let exactLoc = cityExactTokenMap[word.lowercased()], expected == nil || exactLoc.regionCode == expected {
+                return exactLoc
             }
         }
         return nil
@@ -142,10 +138,8 @@ public enum GeoCatalog {
         if !cleanedHost.isEmpty,
            !cleanedHost.contains(":"),
            !cleanedHost.allSatisfy({ $0.isNumber || $0 == "." }),
-           let leading = cleanedHost.split(separator: ".").first
-        {
-            if let hit = cityLocation(in: String(leading), matchingRegion: expectedRegion) { return hit }
-        }
+           let leading = cleanedHost.split(separator: ".").first,
+           let hit = cityLocation(in: String(leading), matchingRegion: expectedRegion) { return hit }
         if let hit = cityLocation(in: machine.group, matchingRegion: expectedRegion) { return hit }
         for tag in machine.tags {
             if let hit = cityLocation(in: tag, matchingRegion: expectedRegion) { return hit }

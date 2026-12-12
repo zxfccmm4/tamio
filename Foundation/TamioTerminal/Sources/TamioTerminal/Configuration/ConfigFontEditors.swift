@@ -1,54 +1,103 @@
 import CoreText
-import TamioDesign
 import SwiftUI
+import TamioDesign
 
 /// The fonts installed on this device, read once through CoreText so the same
 /// code serves macOS and iOS.
 @MainActor
 enum FontLibrary {
-    struct Face {
+    struct Face: Sendable {
         let family: String
         let style: String
         let postScriptName: String
         let monospaced: Bool
     }
 
-    struct Family: Identifiable, Hashable {
+    struct Family: Identifiable, Hashable, Sendable {
         var id: String { name }
         let name: String
         let monospaced: Bool
     }
 
-    static let faces: [Face] = {
+    private struct Catalog: Sendable {
+        let faces: [Face]
+        let families: [Family]
+        let facesByFamily: [String: [Face]]
+        let monospacedByFamily: [String: Bool]
+    }
+
+    private static var catalog: Catalog?
+    private static var preloadTask: Task<Catalog, Never>?
+
+    static var isLoaded: Bool { catalog != nil }
+
+    /// Enumerates CoreText fonts off `@MainActor` so opening Terminal Settings
+    /// or the font picker never freezes the UI thread.
+    static func preloadAsync() async {
+        if catalog != nil { return }
+        if let existing = preloadTask {
+            catalog = await existing.value
+            return
+        }
+        let task = Task.detached(priority: .userInitiated) {
+            Self.buildCatalogFromCoreText()
+        }
+        preloadTask = task
+        let built = await task.value
+        catalog = built
+        preloadTask = nil
+    }
+
+    private static func ensureLoaded() -> Catalog {
+        if let catalog { return catalog }
+        let built = Self.buildCatalogFromCoreText()
+        catalog = built
+        return built
+    }
+
+    private nonisolated static func buildCatalogFromCoreText() -> Catalog {
         let collection = CTFontCollectionCreateFromAvailableFonts(nil)
         let descriptors = CTFontCollectionCreateMatchingFontDescriptors(collection) as? [CTFontDescriptor] ?? []
-        return descriptors.compactMap { descriptor in
+        var faces: [Face] = []
+        faces.reserveCapacity(descriptors.count)
+        var facesByFamily: [String: [Face]] = [:]
+        var monospacedByFamily: [String: Bool] = [:]
+
+        for descriptor in descriptors {
             guard let family = CTFontDescriptorCopyAttribute(descriptor, kCTFontFamilyNameAttribute) as? String,
                   !family.hasPrefix("."),
                   let name = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String
-            else { return nil }
+            else { continue }
             let style = CTFontDescriptorCopyAttribute(descriptor, kCTFontStyleNameAttribute) as? String ?? "Regular"
             let traits = CTFontDescriptorCopyAttribute(descriptor, kCTFontTraitsAttribute) as? [CFString: Any]
             let symbolic = (traits?[kCTFontSymbolicTrait] as? NSNumber)?.uint32Value ?? 0
             let monospaced = symbolic & CTFontSymbolicTraits.traitMonoSpace.rawValue != 0
-            return Face(family: family, style: style, postScriptName: name, monospaced: monospaced)
+            let face = Face(family: family, style: style, postScriptName: name, monospaced: monospaced)
+            faces.append(face)
+            facesByFamily[family, default: []].append(face)
+            monospacedByFamily[family] = (monospacedByFamily[family] ?? false) || monospaced
         }
-    }()
 
-    static let families: [Family] = {
-        var monospaced: [String: Bool] = [:]
-        for face in faces { monospaced[face.family] = (monospaced[face.family] ?? false) || face.monospaced }
-        return monospaced
+        let families = monospacedByFamily
             .map { Family(name: $0.key, monospaced: $0.value) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }()
+        return Catalog(
+            faces: faces,
+            families: families,
+            facesByFamily: facesByFamily,
+            monospacedByFamily: monospacedByFamily
+        )
+    }
+
+    static var faces: [Face] { ensureLoaded().faces }
+    static var families: [Family] { ensureLoaded().families }
 
     static func isMonospaced(_ family: String) -> Bool {
-        families.first { $0.name == family }?.monospaced ?? false
+        ensureLoaded().monospacedByFamily[family] ?? false
     }
 
     static func members(of family: String) -> [Face] {
-        faces.filter { $0.family == family }
+        ensureLoaded().facesByFamily[family] ?? []
     }
 
     /// Style/feature/axis lookups are cached per family: editors ask for
@@ -88,6 +137,7 @@ enum FontLibrary {
 
     /// Variable-font axes (weight, width, slant…).
     static func axes(of family: String) -> [Axis] {
+        guard !family.isEmpty else { return [] }
         if let cached = axesCache[family] { return cached }
         var result: [Axis] = []
         if let font = font(of: family),
@@ -185,8 +235,8 @@ struct ConfigFontPicker: View {
     /// Outer width shared by the font and style pickers so they line up.
     static let width: CGFloat = 224
 
-    /// macOS opens the list above the button; iPad below it, where the screen
-    /// has room for the list.
+    // macOS opens the list above the button; iPad below it, where the screen
+    // has room for the list.
     #if os(macOS) || targetEnvironment(macCatalyst)
         private static let arrowEdge: Edge = .bottom
     #else
@@ -214,6 +264,7 @@ struct ConfigFontPicker: View {
         }
         .buttonStyle(.rx)
         .help(ConfigLayout.tr("help.choose_installed_font", default: "Choose a font installed on this Mac"))
+        .task { await FontLibrary.preloadAsync() }
         .popover(isPresented: $open, arrowEdge: Self.arrowEdge) {
             FontFamilyList(selection: $family, placeholder: placeholder) { open = false }
         }
@@ -228,17 +279,20 @@ private struct FontFamilyList: View {
     let done: () -> Void
     @State private var search = ""
     @State private var monospacedOnly: Bool
+    @State private var loaded = FontLibrary.isLoaded
 
     init(selection: Binding<String>, placeholder: String, done: @escaping () -> Void) {
         _selection = selection
         self.placeholder = placeholder
         self.done = done
         let current = selection.wrappedValue
-        _monospacedOnly = State(initialValue: current.isEmpty || FontLibrary.isMonospaced(current))
+        let initialMono = current.isEmpty || (FontLibrary.isLoaded ? FontLibrary.isMonospaced(current) : true)
+        _monospacedOnly = State(initialValue: initialMono)
     }
 
     private var families: [FontLibrary.Family] {
-        FontLibrary.families.filter { family in
+        guard loaded else { return [] }
+        return FontLibrary.families.filter { family in
             (!monospacedOnly || family.monospaced)
                 && (search.isEmpty || family.name.localizedCaseInsensitiveContains(search))
         }
@@ -250,28 +304,41 @@ private struct FontFamilyList: View {
             Toggle(ConfigLayout.tr("font.monospaced_only", default: "Monospaced fonts only"), isOn: $monospacedOnly)
                 .rxCheckboxToggle()
                 .font(.rxHelp)
-            ScrollViewReader { proxy in
-                List {
-                    row(name: "", title: placeholder, font: .rxBody)
-                    ForEach(families) { family in
-                        row(name: family.name, title: family.name, font: .custom(family.name, size: 14))
-                            .id(family.name)
+            if !loaded {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollViewReader { proxy in
+                    List {
+                        row(name: "", title: placeholder, font: .rxBody)
+                        ForEach(families) { family in
+                            row(name: family.name, title: family.name, font: .custom(family.name, size: 14))
+                                .id(family.name)
+                        }
                     }
+                    .listStyle(.plain)
+                    .onAppear { if !selection.isEmpty { proxy.scrollTo(selection, anchor: .center) } }
                 }
-                .listStyle(.plain)
-                .onAppear { if !selection.isEmpty { proxy.scrollTo(selection, anchor: .center) } }
+                if families.isEmpty {
+                    HelpText(ConfigLayout.tr("font.no_matching_fonts", default: "No installed font matches."))
+                }
             }
-            if families.isEmpty {
-                HelpText(ConfigLayout.tr("font.no_matching_fonts", default: "No installed font matches."))
+        }
+        .task {
+            guard !loaded else { return }
+            await FontLibrary.preloadAsync()
+            if !selection.isEmpty {
+                monospacedOnly = FontLibrary.isMonospaced(selection)
             }
+            loaded = true
         }
         .padding(RX.Space.s3)
         #if os(macOS) || targetEnvironment(macCatalyst)
-        .frame(width: 320, height: 420)
+            .frame(width: 320, height: 420)
         #else
-        // A List has no height of its own; give the iPad popover one (on iPhone
-        // this is a sheet, which ignores the ideal size).
-        .frame(minWidth: 320, idealWidth: 360, minHeight: 420, idealHeight: 560)
+            // A List has no height of its own; give the iPad popover one (on iPhone
+            // this is a sheet, which ignores the ideal size).
+            .frame(minWidth: 320, idealWidth: 360, minHeight: 420, idealHeight: 560)
         #endif
     }
 
@@ -384,9 +451,9 @@ struct ConfigFontStylePicker: View {
 
     private func name(_ value: String) -> String {
         switch value {
-        case "default", "": return ConfigLayout.tr("option.default", default: "Default")
-        case "false": return ConfigLayout.tr("font.style_disabled", default: "Disabled (use regular)")
-        default: return value
+        case "default", "": ConfigLayout.tr("option.default", default: "Default")
+        case "false": ConfigLayout.tr("font.style_disabled", default: "Disabled (use regular)")
+        default: value
         }
     }
 

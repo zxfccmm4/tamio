@@ -62,25 +62,25 @@ public nonisolated enum AIProviderIconSource: Equatable, Sendable {
     public static func resolve(for kind: AIProviderKind) -> AIProviderIconSource {
         switch kind {
         case .openAI:
-            return .brandAsset("ai-provider-openai", fallbackTint: .green)
+            .brandAsset("ai-provider-openai", fallbackTint: .green)
         case .anthropic:
-            return .brandAsset("ai-provider-claude", fallbackTint: .orange)
+            .brandAsset("ai-provider-claude", fallbackTint: .orange)
         case .gemini:
-            return .brandAsset("ai-provider-gemini", fallbackTint: .blue)
+            .brandAsset("ai-provider-gemini", fallbackTint: .blue)
         case .deepSeek:
-            return .brandAsset("ai-provider-deepseek", fallbackTint: .indigo)
+            .brandAsset("ai-provider-deepseek", fallbackTint: .indigo)
         case .openRouter:
-            return .brandAsset("ai-provider-openrouter", fallbackTint: .purple)
+            .brandAsset("ai-provider-openrouter", fallbackTint: .purple)
         case .magpie:
-            return .brandAsset("ai-provider-magpie", fallbackTint: .teal)
+            .brandAsset("ai-provider-magpie", fallbackTint: .teal)
         case .xAI:
-            return .brandAsset("ai-provider-xai", fallbackTint: .neutral)
+            .brandAsset("ai-provider-xai", fallbackTint: .neutral)
         case .ollama:
-            return .brandAsset("ai-provider-ollama", fallbackTint: .neutral)
+            .brandAsset("ai-provider-ollama", fallbackTint: .neutral)
         case .openAICompatible:
-            return .symbol("server.rack", tint: .cyan)
+            .symbol("server.rack", tint: .cyan)
         case .anthropicCompatible:
-            return .brandAsset("ai-provider-anthropic", fallbackTint: .pink)
+            .brandAsset("ai-provider-anthropic", fallbackTint: .pink)
         }
     }
 
@@ -197,31 +197,31 @@ public nonisolated enum AIProviderBadgeSize: Sendable {
     }
 }
 
-public struct AIProviderBadgeView: View {
+public struct AIProviderBadgeView: View, Equatable {
     let source: AIProviderIconSource
     var size: CGFloat
     var isAppleIntelligence: Bool
     var isDimmed: Bool
 
     public init(config: AIProviderConfig, size: CGFloat = 28, isDimmed: Bool = false) {
-        self.source = AIProviderIconSource.resolve(for: config)
+        source = AIProviderIconSource.resolve(for: config)
         self.size = size
-        self.isAppleIntelligence = false
+        isAppleIntelligence = false
         self.isDimmed = isDimmed
     }
 
     public init(kind: AIProviderKind, size: CGFloat = 28, isDimmed: Bool = false) {
-        self.source = AIProviderIconSource.resolve(for: kind)
+        source = AIProviderIconSource.resolve(for: kind)
         self.size = size
-        self.isAppleIntelligence = false
+        isAppleIntelligence = false
         self.isDimmed = isDimmed
     }
 
     public init(selection: AIActiveSelection, providerStore: AIProviderStore, size: CGFloat = 28, isDimmed: Bool = false) {
         let resolved = AIProviderIconSource.from(selection: selection, store: providerStore)
-        self.source = resolved
+        source = resolved
         self.size = size
-        self.isAppleIntelligence = (resolved == .appleIntelligence)
+        isAppleIntelligence = (resolved == .appleIntelligence)
         self.isDimmed = isDimmed
     }
 
@@ -309,34 +309,34 @@ public struct AIProviderBadgeView: View {
     }
 }
 
-public struct AIProviderInlineIcon: View {
+public struct AIProviderInlineIcon: View, Equatable {
     let source: AIProviderIconSource
     var size: CGFloat
     var isAppleIntelligence: Bool
 
     public init(config: AIProviderConfig, size: CGFloat = 14) {
-        self.source = AIProviderIconSource.resolve(for: config)
+        source = AIProviderIconSource.resolve(for: config)
         self.size = size
-        self.isAppleIntelligence = false
+        isAppleIntelligence = false
     }
 
     public init(kind: AIProviderKind, size: CGFloat = 14) {
-        self.source = AIProviderIconSource.resolve(for: kind)
+        source = AIProviderIconSource.resolve(for: kind)
         self.size = size
-        self.isAppleIntelligence = false
+        isAppleIntelligence = false
     }
 
     public init(selection: AIActiveSelection, providerStore: AIProviderStore, size: CGFloat = 14) {
         let resolved = AIProviderIconSource.from(selection: selection, store: providerStore)
-        self.source = resolved
+        source = resolved
         self.size = size
-        self.isAppleIntelligence = (resolved == .appleIntelligence)
+        isAppleIntelligence = (resolved == .appleIntelligence)
     }
 
     public init(source: AIProviderIconSource, size: CGFloat = 14) {
         self.source = source
         self.size = size
-        self.isAppleIntelligence = (source == .appleIntelligence)
+        isAppleIntelligence = (source == .appleIntelligence)
     }
 
     public var body: some View {
@@ -407,31 +407,31 @@ public struct AIProviderIconPickerSheet: View {
 
     public init(kind: AIProviderKind, customIcon: Binding<AIProviderCustomIcon?>) {
         self.kind = kind
-        self._customIcon = customIcon
+        _customIcon = customIcon
         let initial = customIcon.wrappedValue
         switch initial?.kind {
         case .brandAsset:
-            self._selectedMode = State(initialValue: .brandAsset)
-            self._selectedValue = State(initialValue: initial?.value ?? "ai-provider-openai")
-            self._selectedTint = State(initialValue: AIProviderIconTint(rawValue: initial?.tintName ?? "") ?? .accent)
+            _selectedMode = State(initialValue: .brandAsset)
+            _selectedValue = State(initialValue: initial?.value ?? "ai-provider-openai")
+            _selectedTint = State(initialValue: AIProviderIconTint(rawValue: initial?.tintName ?? "") ?? .accent)
         case .symbol:
-            self._selectedMode = State(initialValue: .symbol)
-            self._selectedValue = State(initialValue: initial?.value ?? kind.systemImage)
-            self._selectedTint = State(initialValue: AIProviderIconTint(rawValue: initial?.tintName ?? "") ?? .accent)
+            _selectedMode = State(initialValue: .symbol)
+            _selectedValue = State(initialValue: initial?.value ?? kind.systemImage)
+            _selectedTint = State(initialValue: AIProviderIconTint(rawValue: initial?.tintName ?? "") ?? .accent)
         case nil:
             switch AIProviderIconSource.resolve(for: kind) {
             case .appleIntelligence:
-                self._selectedMode = State(initialValue: .symbol)
-                self._selectedValue = State(initialValue: AssistantSystemSymbols.appleIntelligence)
-                self._selectedTint = State(initialValue: .purple)
+                _selectedMode = State(initialValue: .symbol)
+                _selectedValue = State(initialValue: AssistantSystemSymbols.appleIntelligence)
+                _selectedTint = State(initialValue: .purple)
             case let .brandAsset(name, tint):
-                self._selectedMode = State(initialValue: .brandAsset)
-                self._selectedValue = State(initialValue: name)
-                self._selectedTint = State(initialValue: tint)
+                _selectedMode = State(initialValue: .brandAsset)
+                _selectedValue = State(initialValue: name)
+                _selectedTint = State(initialValue: tint)
             case let .symbol(sym, tint):
-                self._selectedMode = State(initialValue: .symbol)
-                self._selectedValue = State(initialValue: sym)
-                self._selectedTint = State(initialValue: tint)
+                _selectedMode = State(initialValue: .symbol)
+                _selectedValue = State(initialValue: sym)
+                _selectedTint = State(initialValue: tint)
             }
         }
     }
@@ -456,26 +456,26 @@ public struct AIProviderIconPickerSheet: View {
             }
             .navigationTitle(String(localized: "Provider Icon", bundle: .module))
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+                .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Reset", bundle: .module)) {
-                        customIcon = nil
-                        dismiss()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(String(localized: "Reset", bundle: .module)) {
+                            customIcon = nil
+                            dismiss()
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(String(localized: "Done", bundle: .module)) {
+                            customIcon = AIProviderCustomIcon(
+                                kind: selectedMode,
+                                value: selectedValue,
+                                tintName: selectedTint.rawValue
+                            )
+                            dismiss()
+                        }
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Done", bundle: .module)) {
-                        customIcon = AIProviderCustomIcon(
-                            kind: selectedMode,
-                            value: selectedValue,
-                            tintName: selectedTint.rawValue
-                        )
-                        dismiss()
-                    }
-                }
-            }
         }
         #if os(macOS)
         .frame(minWidth: 420, idealWidth: 460, minHeight: 480)

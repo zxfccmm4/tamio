@@ -17,12 +17,78 @@ import Metal
 
 // MARK: - Compiled Pipeline Cache
 
-@MainActor
-final class AssistantDustMetalPipelines {
-    static let shared: AssistantDustMetalPipelines? = {
+final class AssistantDustMetalPipelines: @unchecked Sendable {
+    private enum CacheState {
+        case uninitialized
+        case loaded(AssistantDustMetalPipelines?)
+    }
+
+    private final class Storage: @unchecked Sendable {
+        let lock = NSLock()
+        var state: CacheState = .uninitialized
+        var warmUpStarted = false
+    }
+
+    private static let storage = Storage()
+
+    /// Returns the compiled Metal pipelines synchronously, compiling on demand if
+    /// background warmup has not finished yet.
+    static var shared: AssistantDustMetalPipelines? {
+        if let ready = storage.lock.withLock({ () -> AssistantDustMetalPipelines?? in
+            if case let .loaded(pipelines) = storage.state {
+                return pipelines
+            }
+            return nil
+        }) {
+            return ready
+        }
+
+        let built = buildDefault()
+        return storage.lock.withLock {
+            if case let .loaded(existing) = storage.state {
+                return existing
+            }
+            storage.state = .loaded(built)
+            return built
+        }
+    }
+
+    /// Non-blocking accessor used on hot UI paths so triggering a deletion never
+    /// stalls the main thread compiling Metal shaders.
+    static var sharedIfReady: AssistantDustMetalPipelines? {
+        storage.lock.withLock {
+            if case let .loaded(pipelines) = storage.state {
+                return pipelines
+            }
+            return nil
+        }
+    }
+
+    /// Compiles the runtime Metal library and all 12 pipeline states once on a
+    /// background utility thread. Safe to call repeatedly.
+    static func warmUpAsync() {
+        let shouldLaunch = storage.lock.withLock { () -> Bool in
+            if case .loaded = storage.state { return false }
+            if storage.warmUpStarted { return false }
+            storage.warmUpStarted = true
+            return true
+        }
+        guard shouldLaunch else { return }
+
+        Task.detached(priority: .utility) {
+            let built = buildDefault()
+            storage.lock.withLock {
+                if case .uninitialized = storage.state {
+                    storage.state = .loaded(built)
+                }
+            }
+        }
+    }
+
+    private static func buildDefault() -> AssistantDustMetalPipelines? {
         guard let device = MTLCreateSystemDefaultDevice() else { return nil }
         return AssistantDustMetalPipelines(device: device)
-    }()
+    }
 
     let device: MTLDevice
     let commandQueue: MTLCommandQueue
@@ -46,7 +112,7 @@ final class AssistantDustMetalPipelines {
     private init?(device: MTLDevice) {
         self.device = device
         guard let queue = device.makeCommandQueue() else { return nil }
-        self.commandQueue = queue
+        commandQueue = queue
 
         let options = MTLCompileOptions()
         options.fastMathEnabled = true
@@ -92,18 +158,18 @@ final class AssistantDustMetalPipelines {
             return nil
         }
 
-        self.initializeParticle = initFn
-        self.updateParticle = updateFn
-        self.renderPipeline = renderPSO
-        self.fluidClearHalf = clearHalf
-        self.fluidClearFloat = clearFloat
-        self.fluidSplat = splat
-        self.fluidCurl = curl
-        self.fluidDivergence = divergence
-        self.fluidPressure = pressure
-        self.fluidGradientSubtract = gradientSubtract
-        self.fluidStreamFunction = streamFunction
-        self.fluidAdvect = advect
+        initializeParticle = initFn
+        updateParticle = updateFn
+        renderPipeline = renderPSO
+        fluidClearHalf = clearHalf
+        fluidClearFloat = clearFloat
+        fluidSplat = splat
+        fluidCurl = curl
+        fluidDivergence = divergence
+        fluidPressure = pressure
+        fluidGradientSubtract = gradientSubtract
+        fluidStreamFunction = streamFunction
+        fluidAdvect = advect
     }
 
     // MARK: - Embedded Metal Source
@@ -112,52 +178,7 @@ final class AssistantDustMetalPipelines {
     #include <metal_stdlib>
     using namespace metal;
 
-    // MARK: - Fast Stateless & Tausworthe PRNG
-
-    struct DustRNG {
-        float seed;
-
-        static inline unsigned tausStep(const unsigned z, const int s1, const int s2, const int s3, const unsigned M) {
-            unsigned b = (((z << s1) ^ z) >> s2);
-            return (((z & M) << s3) ^ b);
-        }
-
-        thread DustRNG(const unsigned seed1, const unsigned seed2 = 1u, const unsigned seed3 = 1u) {
-            unsigned s = seed1 * 1099087573u;
-            unsigned sb = seed2 * 1099087573u;
-            unsigned sc = seed3 * 1099087573u;
-
-            unsigned z1 = tausStep(s, 13, 19, 12, 429496729u);
-            unsigned z2 = tausStep(s, 2, 25, 4, 4294967288u);
-            unsigned z3 = tausStep(s, 3, 11, 17, 429496280u);
-            unsigned z4 = (1664525u * s + 1013904223u);
-
-            unsigned r1 = (z1 ^ z2 ^ z3 ^ z4 ^ sb);
-            z1 = tausStep(r1, 13, 19, 12, 429496729u);
-            z2 = tausStep(r1, 2, 25, 4, 4294967288u);
-            z3 = tausStep(r1, 3, 11, 17, 429496280u);
-            z4 = (1664525u * r1 + 1013904223u);
-
-            r1 = (z1 ^ z2 ^ z3 ^ z4 ^ sc);
-            z1 = tausStep(r1, 13, 19, 12, 429496729u);
-            z2 = tausStep(r1, 2, 25, 4, 4294967288u);
-            z3 = tausStep(r1, 3, 11, 17, 429496280u);
-            z4 = (1664525u * r1 + 1013904223u);
-
-            this->seed = float(z1 ^ z2 ^ z3 ^ z4) * 2.3283064365387e-10f;
-        }
-
-        thread float rand() {
-            unsigned h = unsigned(this->seed * 1099087573.0f);
-            unsigned z1 = tausStep(h, 13, 19, 12, 429496729u);
-            unsigned z2 = tausStep(h, 2, 25, 4, 4294967288u);
-            unsigned z3 = tausStep(h, 3, 11, 17, 429496280u);
-            unsigned z4 = (1664525u * h + 1013904223u);
-            float old = this->seed;
-            this->seed = float(z1 ^ z2 ^ z3 ^ z4) * 2.3283064365387e-10f;
-            return old;
-        }
-    };
+    // MARK: - Fast Stateless Hash PRNG & Value-Gradient Noise
 
     static inline uint dustHash(uint x) {
         x ^= x >> 16;
@@ -359,10 +380,8 @@ final class AssistantDustMetalPipelines {
         float2 size;
     };
 
-    constant static float2 quadVertices[6] = {
+    constant static float2 quadVertices[4] = {
         float2(0.0f, 0.0f),
-        float2(1.0f, 0.0f),
-        float2(0.0f, 1.0f),
         float2(1.0f, 0.0f),
         float2(0.0f, 1.0f),
         float2(1.0f, 1.0f)
@@ -371,12 +390,12 @@ final class AssistantDustMetalPipelines {
     struct QuadVertexOut {
         float4 position [[position]];
         float2 uv;
-        float alpha;
         float2 local;
-        float roundness;
-        float grainRadius;
-        float glint;
-        float bloom;
+        float alpha [[flat]];
+        float roundness [[flat]];
+        float grainRadius [[flat]];
+        float glint [[flat]];
+        float bloom [[flat]];
     };
 
     struct Particle {
@@ -454,15 +473,13 @@ final class AssistantDustMetalPipelines {
     ) {
         if (gid >= size.x * size.y) { return; }
 
-        DustRNG rng = DustRNG(gid);
-
         Particle particle;
         particle.offsetFromBasePosition = packed_float2(0.0f, 0.0f);
         particle.age = 0.0f;
         particle.displacement = packed_float2(0.0f, 0.0f);
 
-        float direction = rng.rand() * (3.14159265f * 2.0f);
-        float speed = 15.0f + rng.rand() * 20.0f;
+        float direction = dustRandom(gid, 11u) * (3.14159265f * 2.0f);
+        float speed = 15.0f + dustRandom(gid, 12u) * 20.0f;
         float2 initialVelocity = float2(cos(direction) * speed, sin(direction) * speed);
         initialVelocity.y *= verticalDirection;
         particle.velocity = packed_float2(initialVelocity);
@@ -470,7 +487,7 @@ final class AssistantDustMetalPipelines {
         // Coherent patch lifetimes so air eddies stretch neighboring grains into swirling ribbons.
         float2 basePosition = float2(gid % size.x, gid / size.x);
         float pattern = dustNoise(basePosition / 14.0f) + 0.5f * dustNoise(basePosition / 6.0f + 17.0f);
-        particle.lifetime = 2.0f + 1.8f * smoothstep(-0.45f, 0.45f, pattern) + rng.rand() * 0.3f;
+        particle.lifetime = 2.0f + 1.8f * smoothstep(-0.45f, 0.45f, pattern) + dustRandom(gid, 13u) * 0.3f;
 
         particles[gid] = particle;
     }
@@ -488,31 +505,39 @@ final class AssistantDustMetalPipelines {
         uint count = size.x * size.y;
         if (gid >= count) { return; }
 
+        Particle particle = particles[gid];
+        if (particle.lifetime <= 0.0f) {
+            return;
+        }
+
         constexpr float easeInDuration = 0.8f;
         float effectFraction = clamp(phase / easeInDuration, 0.0f, 1.0f);
 
         uint particleX = gid % size.x;
         uint particleY = gid / size.x;
-        float particleXFraction = dustReleasePosition(size, particleX, particleY, gid);
-        float particleFraction = particleEaseInValueAt(effectFraction, particleXFraction);
 
-        // Grains just ahead of the sweep front shiver and lean into the incoming air before breaking loose.
-        constexpr float looseningDistance = 16.0f;
+        // Once the sweep finishes (`effectFraction >= 1.0`), every grain has
+        // `particleFraction == 1.0` and `looseness == 0.0`, skipping two-octave
+        // Perlin noise for ~75% of the animation lifetime.
+        float particleFraction = 1.0f;
         float looseness = 0.0f;
-        if (particleFraction > 0.0f) {
-            looseness = 1.0f - smoothstep(0.0f, 0.3f, particleFraction);
-        } else {
-            float releaseStart = 1.8f * effectFraction;
-            float distanceAhead = (particleXFraction - releaseStart) * float(size.x);
-            looseness = pow(max(0.0f, 1.0f - distanceAhead / looseningDistance), 2.0f);
-        }
-        if (particleFraction <= 0.0f && looseness <= 0.0f) {
-            return;
-        }
+        if (effectFraction < 1.0f) {
+            float particleXFraction = dustReleasePosition(size, particleX, particleY, gid);
+            particleFraction = particleEaseInValueAt(effectFraction, particleXFraction);
 
-        Particle particle = particles[gid];
-        if (particle.lifetime <= 0.0f) {
-            return;
+            // Grains just ahead of the sweep front shiver and lean into the incoming air before breaking loose.
+            constexpr float looseningDistance = 16.0f;
+            if (particleFraction > 0.0f) {
+                looseness = 1.0f - smoothstep(0.0f, 0.3f, particleFraction);
+            } else {
+                float releaseStart = 1.8f * effectFraction;
+                float distanceAhead = (particleXFraction - releaseStart) * float(size.x);
+                float ratio = max(0.0f, 1.0f - distanceAhead / looseningDistance);
+                looseness = ratio * ratio;
+            }
+            if (particleFraction <= 0.0f && looseness <= 0.0f) {
+                return;
+            }
         }
 
         float2 flowVelocity = float2(0.0f);
@@ -524,16 +549,18 @@ final class AssistantDustMetalPipelines {
             float stepTime = timeStep * particleFraction;
             float2 startVel = dustFlowVelocity(streamFunction, fluid.cellSize, position);
             flowVelocity = dustFlowVelocity(streamFunction, fluid.cellSize, position + startVel * (0.5f * stepTime));
-
-            DustRNG rng = DustRNG(gid, 7u);
-            flowVelocity *= 0.85f + rng.rand() * 0.3f;
+            flowVelocity *= 0.85f + dustRandom(gid, 7u) * 0.3f;
         }
 
-        float2 shiver = float2(
-            sin(phase * 69.0f + dustRandom(gid, 1u) * 6.2831853f),
-            sin(phase * 83.0f + dustRandom(gid, 2u) * 6.2831853f)
-        );
-        particle.displacement = packed_float2(looseness * (shiver * 0.4f + flowVelocity * 0.006f));
+        if (looseness > 0.0f) {
+            float2 shiver = float2(
+                sin(phase * 69.0f + dustRandom(gid, 1u) * 6.2831853f),
+                sin(phase * 83.0f + dustRandom(gid, 2u) * 6.2831853f)
+            );
+            particle.displacement = packed_float2(looseness * (shiver * 0.4f + flowVelocity * 0.006f));
+        } else {
+            particle.displacement = packed_float2(0.0f, 0.0f);
+        }
 
         if (particleFraction <= 0.0f) {
             particles[gid] = particle;
@@ -561,12 +588,22 @@ final class AssistantDustMetalPipelines {
         unsigned int particleId [[ instance_id ]]
     ) {
         QuadVertexOut out;
+        Particle particle = particles[particleId];
+        if (particle.lifetime <= 0.0f) {
+            out.position = float4(-2.0f, -2.0f, 0.0f, 1.0f);
+            out.uv = float2(0.0f);
+            out.local = float2(0.0f);
+            out.alpha = 0.0f;
+            out.roundness = 0.0f;
+            out.grainRadius = 1.0f;
+            out.glint = 0.0f;
+            out.bloom = 0.0f;
+            return out;
+        }
 
         float2 quadVertex = quadVertices[vid];
         uint particleIndexX = particleId % particleResolution.x;
         uint particleIndexY = particleId / particleResolution.x;
-
-        Particle particle = particles[particleId];
 
         float2 particleSize = size / float2(particleResolution);
         float2 topLeftPosition = float2(float(particleIndexX) * particleSize.x, float(particleIndexY) * particleSize.y);
@@ -601,7 +638,7 @@ final class AssistantDustMetalPipelines {
         float2 position = center + (quadVertex - 0.5f) * particleSize * quadScale;
 
         out.position = float4(mapLocalToScreenCoordinates(rect, size, position), 0.0f, 1.0f);
-        out.alpha = particle.lifetime > 0.0f ? goingOut : 0.0f;
+        out.alpha = goingOut;
         out.local = quadVertex * 2.0f - 1.0f;
         out.roundness = released * smoothstep(0.5f, 1.0f, grainPoints);
         out.grainRadius = scale / max(0.0001f, quadScale);

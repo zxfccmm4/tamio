@@ -5,9 +5,9 @@
 //  Native Apple HIG Form for creating and editing shell snippets.
 //
 
-import CodeEditorUI
 import SwiftUI
 import SymbolPicker
+import TamioEditor
 import TamioModule
 
 struct EditSnippetView: View {
@@ -20,11 +20,10 @@ struct EditSnippetView: View {
         inEditWith = requestSnippet
     }
 
-    @State private var editor = SCodeEditor()
     @State private var initializedOnce = false
     @State private var name = ""
     @State private var group = ""
-    @State private var code = ""
+    @State private var code = "#!/bin/bash\n\n"
     @State private var comment = ""
     @State private var avatar = ""
     @State private var openSymbolPicker = false
@@ -68,8 +67,7 @@ struct EditSnippetView: View {
             }
 
             Section("Shell Command") {
-                editor
-                    .onContentChange { code = $0 }
+                CodeEditor(text: $code, language: .bash, wrapsLines: true, fontSize: 13)
                     .frame(height: 240)
             }
 
@@ -110,16 +108,13 @@ struct EditSnippetView: View {
         .onAppear {
             guard !initializedOnce else { return }
             initializedOnce = true
-            DispatchQueue.main.async {
-                if let edit = inEditWith {
-                    let read = store.snippetGroup[edit]
-                    name = read.name
-                    group = read.group
-                    code = read.code
-                    comment = read.comment
-                    avatar = read.getSFAvatar()
-                }
-                editor.setDocumentData(code.isEmpty ? "#!/bin/bash\n\n" : code)
+            if let edit = inEditWith {
+                let read = store.snippetGroup[edit]
+                name = read.name
+                group = read.group
+                code = read.code.isEmpty ? "#!/bin/bash\n\n" : read.code
+                comment = read.comment
+                avatar = read.getSFAvatar()
             }
         }
     }

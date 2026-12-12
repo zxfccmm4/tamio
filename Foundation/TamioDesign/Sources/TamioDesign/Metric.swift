@@ -55,7 +55,7 @@ public struct LabeledMetric: View {
     }
 
     @_disfavoredOverload
-    public init<S: StringProtocol>(_ label: S, value: String, unit: String = "", swatch: Color? = nil) {
+    public init(_ label: some StringProtocol, value: String, unit: String = "", swatch: Color? = nil) {
         self.label = CapsLabel(label)
         self.value = value
         self.unit = unit

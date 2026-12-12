@@ -59,7 +59,7 @@ extension TerminalManager {
         }
 
         /// A shell on this Mac.
-        init(localShell: Void) {
+        init(localShell _: Void) {
             surfaceBridge = TerminalSurfaceBridge(localShell: true)
             super.init(localSurface: surfaceBridge)
         }

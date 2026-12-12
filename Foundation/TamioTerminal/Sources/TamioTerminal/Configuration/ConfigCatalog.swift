@@ -68,8 +68,9 @@ enum ConfigValue: Decodable, Equatable, Sendable {
         let c = try decoder.singleValueContainer()
         if let a = try? c.decode([String].self) { self = .list(a) }
         else if let b = try? c.decode(Bool.self) { self = .scalar(String(b)) }
-        else { self = .scalar(try c.decode(String.self)) }
+        else { self = try .scalar(c.decode(String.self)) }
     }
+
     var values: [String] { switch self { case let .scalar(s): [s]; case let .list(a): a } }
     var text: String { values.joined(separator: "\n") }
 }
@@ -87,6 +88,7 @@ struct ConfigWidget: Decodable, Sendable {
     let features: [ConfigFeature]?
     let labels: [String]?
 }
+
 struct ConfigOption: Decodable, Identifiable, Sendable {
     var id: String { value }
     let value: String
@@ -107,6 +109,7 @@ struct ConfigOption: Decodable, Identifiable, Sendable {
         }
     }
 }
+
 struct ConfigFeature: Decodable, Identifiable, Sendable {
     let id: String
     let label: String
@@ -114,6 +117,7 @@ struct ConfigFeature: Decodable, Identifiable, Sendable {
     let defaultValue: Bool
     enum CodingKeys: String, CodingKey { case id, label, description; case defaultValue = "default" }
 }
+
 struct ConfigPanel: Decodable, Identifiable, Sendable {
     let id: String
     let name: String
@@ -124,6 +128,7 @@ struct ConfigPanel: Decodable, Identifiable, Sendable {
         (groups ?? []).flatMap(\.settings) + (pages ?? []).flatMap(\.settingIDs)
     }
 }
+
 struct ConfigGroup: Decodable, Identifiable, Sendable {
     let id: String
     let name: String
@@ -131,6 +136,7 @@ struct ConfigGroup: Decodable, Identifiable, Sendable {
     let preview: String?
     let settings: [String]
 }
+
 struct ConfigTheme: Decodable, Sendable {
     let palette: [String]
     let background: String?
@@ -143,6 +149,6 @@ struct ConfigTheme: Decodable, Sendable {
         [("background", background), ("foreground", foreground), ("cursor-color", cursorColor),
          ("cursor-text", cursorText), ("selection-background", selectionBackground),
          ("selection-foreground", selectionForeground)].compactMap { k, v in v.map { (k, $0) } }
-        + palette.enumerated().map { ("palette", "\($0.offset)=\($0.element)") }
+            + palette.enumerated().map { ("palette", "\($0.offset)=\($0.element)") }
     }
 }

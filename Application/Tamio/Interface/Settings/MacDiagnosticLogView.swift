@@ -560,13 +560,17 @@ struct MacDiagnosticLogView: View {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
+    private static let exportDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return formatter
+    }()
+
     private func exportVisibleLogs() {
         let text = model.rawTextForExport()
         guard !text.isEmpty else { return }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Tamio-Diagnostics-\(formatter.string(from: Date())).log"
+        panel.nameFieldStringValue = "Tamio-Diagnostics-\(Self.exportDateFormatter.string(from: Date())).log"
         panel.allowedContentTypes = [.plainText, .log]
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }

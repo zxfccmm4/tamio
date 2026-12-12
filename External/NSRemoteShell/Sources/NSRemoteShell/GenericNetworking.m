@@ -32,8 +32,9 @@ static void NSRConfigureTCPSocket(int sock) {
 
 /*
  waits for a non-blocking connect() to settle on a socket
- select is retried on EINTR against an absolute deadline so a signal
- can not stretch the wait past the requested timeout
+ poll is retried on EINTR against an absolute deadline so a signal
+ can not stretch the wait past the requested timeout, and avoids
+ select()'s FD_SETSIZE (1024) limit when many descriptors are open
  */
 static BOOL NSRWaitForSocketWritable(int sock, double timeoutSeconds, int *outError) {
     if (outError) { *outError = 0; }
@@ -49,21 +50,18 @@ static BOOL NSRWaitForSocketWritable(int sock, double timeoutSeconds, int *outEr
     while (true) {
         struct timeval now;
         gettimeofday(&now, NULL);
-        struct timeval tv;
-        tv.tv_sec = deadline.tv_sec - now.tv_sec;
-        tv.tv_usec = deadline.tv_usec - now.tv_usec;
-        if (tv.tv_usec < 0) {
-            tv.tv_sec -= 1;
-            tv.tv_usec += 1000000;
-        }
-        if (tv.tv_sec < 0) {
+        long long remMs = ((long long)(deadline.tv_sec - now.tv_sec) * 1000LL)
+                        + ((long long)(deadline.tv_usec - now.tv_usec) / 1000LL);
+        if (remMs <= 0) {
             if (outError) { *outError = ETIMEDOUT; }
             return NO;
         }
-        fd_set wset;
-        FD_ZERO(&wset);
-        FD_SET(sock, &wset);
-        int rc = select(sock + 1, NULL, &wset, NULL, &tv);
+        struct pollfd pfd;
+        pfd.fd = sock;
+        pfd.events = POLLOUT;
+        pfd.revents = 0;
+        int timeoutMs = remMs > INT_MAX ? INT_MAX : (int)remMs;
+        int rc = poll(&pfd, 1, timeoutMs);
         if (rc > 0) { break; }
         if (rc < 0 && errno == EINTR) { continue; }
         if (outError) { *outError = (rc == 0) ? ETIMEDOUT : errno; }

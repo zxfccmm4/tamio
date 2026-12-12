@@ -49,6 +49,10 @@
 @property (nonatomic, readwrite, nullable, assign) LIBSSH2_SESSION *associatedSession;
 @property (nonatomic, readwrite, nullable, assign) LIBSSH2_SFTP *associatedFileTransfer;
 @property (nonatomic, readwrite, nullable, strong) dispatch_source_t associatedSocketSource;
+@property (nonatomic, readwrite, assign) BOOL socketSourceSuspended;
+@property (nonatomic, readonly, nonnull, strong) NSLock *socketSourceLock;
+@property (nonatomic, readwrite, assign) BOOL activityActive;
+@property (nonatomic, readonly, nonnull, strong) NSLock *activityLock;
 
 @property (nonatomic, readwrite, nonnull, strong) NSMutableArray<id<NSRemoteOperableObject>> *operableObjects;
 @property (nonatomic, readwrite, nonnull, strong) NSMutableArray *requestInvokations;
@@ -166,9 +170,67 @@ static void NSRWaitForSessionSocket(LIBSSH2_SESSION * _Nullable session,
         _requestInvokations = [[NSMutableArray alloc] init];
         _requestLoopLock = [[NSLock alloc] init];
         _socketLock = [[NSLock alloc] init];
+        _socketSourceSuspended = NO;
+        _socketSourceLock = [[NSLock alloc] init];
+        _activityActive = NO;
+        _activityLock = [[NSLock alloc] init];
     }
     
     return self;
+}
+
+- (void)updateActivityAssertionActive:(BOOL)active {
+    BOOL shouldBegin = NO;
+    BOOL shouldEnd = NO;
+    [self.activityLock lock];
+    if (active && !self.activityActive) {
+        self.activityActive = YES;
+        shouldBegin = YES;
+    } else if (!active && self.activityActive) {
+        self.activityActive = NO;
+        shouldEnd = YES;
+    }
+    [self.activityLock unlock];
+    if (shouldBegin) {
+        nsremoteshell_activity_begin();
+    } else if (shouldEnd) {
+        nsremoteshell_activity_end();
+    }
+}
+
+- (void)suspendAssociatedSocketSourceIfNeeded {
+    [self.socketSourceLock lock];
+    if (self.associatedSocketSource && !self.socketSourceSuspended) {
+        dispatch_suspend(self.associatedSocketSource);
+        self.socketSourceSuspended = YES;
+    }
+    [self.socketSourceLock unlock];
+}
+
+- (void)resumeAssociatedSocketSourceIfNeeded {
+    [self.socketSourceLock lock];
+    if (self.associatedSocketSource && self.socketSourceSuspended) {
+        self.socketSourceSuspended = NO;
+        dispatch_resume(self.associatedSocketSource);
+    }
+    [self.socketSourceLock unlock];
+}
+
+- (void)cancelAssociatedSocketSource {
+    dispatch_source_t src = nil;
+    BOOL wasSuspended = NO;
+    [self.socketSourceLock lock];
+    src = self.associatedSocketSource;
+    wasSuspended = self.socketSourceSuspended;
+    self.associatedSocketSource = nil;
+    self.socketSourceSuspended = NO;
+    [self.socketSourceLock unlock];
+    if (src) {
+        dispatch_source_cancel(src);
+        if (wasSuspended) {
+            dispatch_resume(src);
+        }
+    }
 }
 
 - (void)shutdownActiveSocketForCancel {
@@ -191,6 +253,7 @@ static void NSRWaitForSessionSocket(LIBSSH2_SESSION * _Nullable session,
     [self unsafeDisconnect];
     [self.associatedLoop destroyLoop];
     [self.requestLoopLock unlock];
+    [self updateActivityAssertionActive:NO];
 }
 
 - (void)destroyPermanently {
@@ -327,6 +390,8 @@ static void NSRWaitForSessionSocket(LIBSSH2_SESSION * _Nullable session,
     [self unsafeKeepAliveCheck];
     [self unsafeDispatchSourceMakeDecision];
     NSMutableArray *newArray = [[NSMutableArray alloc] init];
+    BOOL needsImmediatePass = NO;
+    BOOL sessionTransportFailed = NO;
     // Written out rather than as a do { } while (0) macro: a `continue`
     // inside one only leaves the do, so every finished channel was kept,
     // with everything it had printed, until the connection closed.
@@ -337,16 +402,36 @@ static void NSRWaitForSessionSocket(LIBSSH2_SESSION * _Nullable session,
             continue;
         }
         [object unsafeCallNonblockingOperations];
+        if ([(NSObject *)object respondsToSelector:@selector(transportFailed)] && [object transportFailed]) {
+            sessionTransportFailed = YES;
+            break;
+        }
         if (![object unsafeInsanityCheckAndReturnDidSuccess]) {
             [object unsafeDisconnectAndPrepareForRelease];
             continue;
         }
+        if ([(NSObject *)object respondsToSelector:@selector(hasPendingIO)] && [object hasPendingIO]) {
+            needsImmediatePass = YES;
+        }
         [newArray addObject:object];
     }
-    self.operableObjects = newArray;
-    [self unsafeDispatchSourceMakeDecision];
-    [self unsafeReadLastError];
+    if (sessionTransportFailed) {
+        // Record libssh2's transport error BEFORE unsafeDisconnect tears down
+        // the session and signals waiting channel semaphores, and tear down
+        // immediately so the dead readable socket cannot spin kqueue.
+        [self unsafeReadLastError];
+        [self unsafeDisconnect];
+        needsImmediatePass = NO;
+    } else {
+        self.operableObjects = newArray;
+        [self unsafeDispatchSourceMakeDecision];
+        [self resumeAssociatedSocketSourceIfNeeded];
+        [self unsafeReadLastError];
+    }
     [self.requestLoopLock unlock];
+    if (needsImmediatePass && !self.destroyed) {
+        [self.associatedLoop explicitRequestHandle];
+    }
 }
 
 - (void)explicitRequestStatusPickup {
@@ -405,6 +490,32 @@ static void NSRWaitForSessionSocket(LIBSSH2_SESSION * _Nullable session,
         [self shutdownActiveSocketForCancel];
         dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
     }
+}
+
+- (BOOL)checkConnectionAlive {
+    if (self.destroyed || !self.isConnected || !self.isAuthenticated) {
+        return NO;
+    }
+    [self.socketLock lock];
+    int sock = self.associatedSocket;
+    if (sock <= 0) {
+        [self.socketLock unlock];
+        return NO;
+    }
+    int soError = 0;
+    socklen_t soLen = sizeof(soError);
+    if (getsockopt(sock, SOL_SOCKET, SO_ERROR, &soError, &soLen) != 0 || soError != 0) {
+        [self.socketLock unlock];
+        return NO;
+    }
+    char peekByte = 0;
+    ssize_t peek = recv(sock, &peekByte, 1, MSG_PEEK | MSG_DONTWAIT);
+    int peekErrno = errno;
+    [self.socketLock unlock];
+    if (peek == 0 || (peek < 0 && peekErrno != EAGAIN && peekErrno != EWOULDBLOCK && peekErrno != EINTR)) {
+        return NO;
+    }
+    return YES;
 }
 
 - (void)authenticateWith:(NSString*)username andPassword:(NSString*)password {
@@ -685,6 +796,24 @@ static void NSRWaitForSessionSocket(LIBSSH2_SESSION * _Nullable session,
     return result;
 }
 
+- (nullable NSString *)requestRealPathAt:(NSString *)atPath {
+    if (self.destroyed) return NULL;
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    __block NSString *result = NULL;
+    @synchronized (self.requestInvokations) {
+        id block = [^{
+            if (!self.destroyed) {
+                result = [self unsafeRealPathAt:atPath];
+            }
+            DISPATCH_SEMAPHORE_CHECK_SIGNLE(sem);
+        } copy];
+        [self.requestInvokations addObject:block];
+    }
+    [self.associatedLoop explicitRequestHandle];
+    MakeDispatchSemaphoreWaitWithTimeout(sem);
+    return result;
+}
+
 - (BOOL)requestSetPermissionsAndWait:(unsigned long)mode atPath:(NSString *)atPath {
     if (self.destroyed) return NO;
     dispatch_semaphore_t sem = dispatch_semaphore_create(0);
@@ -851,6 +980,39 @@ static void NSRWaitForSessionSocket(LIBSSH2_SESSION * _Nullable session,
                                                      length:length
                                                  onProgress:onProgress
                                     withContinuationHandler:continuationBlock];
+            }
+            DISPATCH_SEMAPHORE_CHECK_SIGNLE(sem);
+        } copy];
+        [self.requestInvokations addObject:block];
+    }
+    [self.associatedLoop explicitRequestHandle];
+    dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+    return success;
+}
+
+- (BOOL)requestDownloadChunksFromFileAndWait:(NSString *)atPath
+                                 toLocalPath:(NSString *)toPath
+                                   nextChunk:(BOOL (^)(unsigned long long *outOffset,
+                                                       unsigned long long *outLength,
+                                                       NSInteger *outIndex))nextChunk
+                             onChunkProgress:(nullable void (^)(NSInteger chunkIndex, long long chunkBytesCompleted))onChunkProgress
+                             onChunkComplete:(nullable void (^)(NSInteger chunkIndex))onChunkComplete
+                                 onChunkFail:(nullable BOOL (^)(NSInteger chunkIndex, NSString * _Nullable error))onChunkFail
+                     withContinuationHandler:(nullable BOOL (^)(void))continuationBlock
+{
+    if (self.destroyed) return NO;
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    __block BOOL success = NO;
+    @synchronized (self.requestInvokations) {
+        id block = [^{
+            if (!self.destroyed) {
+                success = [self unsafeDownloadChunksFromFile:atPath
+                                                 toLocalPath:toPath
+                                                   nextChunk:nextChunk
+                                             onChunkProgress:onChunkProgress
+                                             onChunkComplete:onChunkComplete
+                                                 onChunkFail:onChunkFail
+                                     withContinuationHandler:continuationBlock];
             }
             DISPATCH_SEMAPHORE_CHECK_SIGNLE(sem);
         } copy];
@@ -1093,10 +1255,12 @@ static void NSRWaitForSessionSocket(LIBSSH2_SESSION * _Nullable session,
 }
 
 - (void)unsafeDisconnect {
+    [self cancelAssociatedSocketSource];
     for (id<NSRemoteOperableObject> object in [self.operableObjects copy]) {
         if (object) { [object unsafeDisconnectAndPrepareForRelease]; }
     }
     self.operableObjects = [[NSMutableArray alloc] init];
+    [self updateActivityAssertionActive:NO];
     
     // Read any pending libssh2 error before tearing down the session.
     [self unsafeReadLastError];
@@ -1145,28 +1309,41 @@ static void NSRWaitForSessionSocket(LIBSSH2_SESSION * _Nullable session,
 }
 
 - (void)unsafeDispatchSourceMakeDecision {
-    if ([self.operableObjects count] > 0) {
-        if (!self.associatedSocketSource) {
+    if ([self.operableObjects count] > 0 && self.associatedSocket > 0) {
+        [self updateActivityAssertionActive:YES];
+        BOOL needsCreate = NO;
+        [self.socketSourceLock lock];
+        needsCreate = (self.associatedSocketSource == nil);
+        [self.socketSourceLock unlock];
+        if (needsCreate) {
             dispatch_source_t socketDataSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ,
-                                                                        self.associatedSocket,
+                                                                        (uintptr_t)self.associatedSocket,
                                                                         0,
-                                                                        dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0));
+                                                                        dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0));
             if (!socketDataSource) {
                 NSRLog(@"failed to create dispatch source for socket");
                 [self unsafeDisconnect];
                 return;
             }
+            // Suspend the level-triggered read source on fire and resume it at
+            // the end of handleRequestsIfNeeded so GCD does not spin while
+            // TSEventLoop drains libssh2.
+            __weak typeof(self) weakSelf = self;
             dispatch_source_set_event_handler(socketDataSource, ^{
-                [self.associatedLoop explicitRequestHandle];
+                NSRemoteShell *strongSelf = weakSelf;
+                if (!strongSelf) { return; }
+                [strongSelf suspendAssociatedSocketSourceIfNeeded];
+                [strongSelf.associatedLoop explicitRequestHandle];
             });
-            dispatch_resume(socketDataSource);
+            [self.socketSourceLock lock];
             self.associatedSocketSource = socketDataSource;
+            self.socketSourceSuspended = NO;
+            [self.socketSourceLock unlock];
+            dispatch_resume(socketDataSource);
         }
     } else {
-        if (self.associatedSocketSource) {
-            dispatch_source_cancel(self.associatedSocketSource);
-            self.associatedSocketSource = NULL;
-        }
+        [self cancelAssociatedSocketSource];
+        [self updateActivityAssertionActive:NO];
     }
 }
 
@@ -1265,7 +1442,7 @@ static void NSRWaitForSessionSocket(LIBSSH2_SESSION * _Nullable session,
     NSDate *date = [[NSDate alloc] initWithTimeIntervalSinceNow:[self.operationTimeout intValue]];
     while (libssh2_sftp_shutdown(sftp) == LIBSSH2_ERROR_EAGAIN) {
         if ([date timeIntervalSinceNow] < 0) { break; }
-        usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+        NSRWaitForSessionSocket(self.associatedSession, self.associatedSocket, date, 50);
     }
 }
 
@@ -1274,7 +1451,7 @@ static void NSRWaitForSessionSocket(LIBSSH2_SESSION * _Nullable session,
     NSDate *date = [[NSDate alloc] initWithTimeIntervalSinceNow:[self.operationTimeout intValue]];
     while (libssh2_session_disconnect(session, "closed by client") == LIBSSH2_ERROR_EAGAIN) {
         if ([date timeIntervalSinceNow] < 0) { break; }
-        usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+        NSRWaitForSessionSocket(session, self.associatedSocket, date, 50);
     }
     // Nothing more is wanted from the server. Freeing closes each channel
     // still open, and closing waits for the server's reply; on a link that
@@ -1337,7 +1514,7 @@ static void NSRWaitForSessionSocket(LIBSSH2_SESSION * _Nullable session,
         }
         long long rc = libssh2_userauth_password(session, [username UTF8String], [password UTF8String]);
         if (rc == LIBSSH2_ERROR_EAGAIN) {
-            usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+            NSRWaitForSessionSocket(session, self.associatedSocket, date, 50);
             continue;
         }
         authenticated = (rc == 0);
@@ -1382,7 +1559,7 @@ static void NSRWaitForSessionSocket(LIBSSH2_SESSION * _Nullable session,
                                                              pri, (unsigned int)prl,
                                                              pwd);
         if (rc == LIBSSH2_ERROR_EAGAIN) {
-            usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+            NSRWaitForSessionSocket(session, self.associatedSocket, date, 50);
             continue;
         }
         authenticated = (rc == 0);
@@ -1464,7 +1641,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
                 }
                 long rc = libssh2_agent_userauth(agent, [username UTF8String], identity);
                 if (rc == LIBSSH2_ERROR_EAGAIN) {
-                    usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+                    NSRWaitForSessionSocket(session, self.associatedSocket, deadline, 50);
                     continue;
                 }
                 authenticated = (rc == 0);
@@ -1518,7 +1695,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
         }
         char *list = libssh2_userauth_list(session, name, (unsigned int)strlen(name));
         if (list == NULL && libssh2_session_last_errno(session) == LIBSSH2_ERROR_EAGAIN) {
-            usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+            NSRWaitForSessionSocket(session, self.associatedSocket, date, 50);
             continue;
         }
         authenticated = libssh2_userauth_authenticated(session) != 0;
@@ -1578,7 +1755,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
         }
         long rc = libssh2_session_last_errno(session);
         if (rc == LIBSSH2_ERROR_EAGAIN) {
-            usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+            NSRWaitForSessionSocket(session, self.associatedSocket, date, 50);
             continue;
         }
         break;
@@ -1600,7 +1777,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
             break;
         }
         long rc = libssh2_channel_exec(channel, [command UTF8String]);
-        if (rc == LIBSSH2_ERROR_EAGAIN) { usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT); continue; }
+        if (rc == LIBSSH2_ERROR_EAGAIN) { NSRWaitForSessionSocket(session, self.associatedSocket, date, 50); continue; }
         channelStartupCompleted = (rc == 0);
         break;
     }
@@ -1660,7 +1837,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
         }
         long rc = libssh2_session_last_errno(session);
         if (rc == LIBSSH2_ERROR_EAGAIN) {
-            usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+            NSRWaitForSessionSocket(session, self.associatedSocket, date, 50);
             continue;
         }
         break;
@@ -1690,7 +1867,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
             }
             long rc = libssh2_channel_request_pty(channel, [requestPseudoTermial UTF8String]);
             if (rc == LIBSSH2_ERROR_EAGAIN) {
-                usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+                NSRWaitForSessionSocket(session, self.associatedSocket, date, 50);
                 continue;
             }
             requestedPty = (rc == 0);
@@ -1714,7 +1891,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
                 break;
             }
             long rc = libssh2_channel_shell(channel);
-            if (rc == LIBSSH2_ERROR_EAGAIN) { usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT); continue; }
+            if (rc == LIBSSH2_ERROR_EAGAIN) { NSRWaitForSessionSocket(session, self.associatedSocket, date, 50); continue; }
             channelStartupCompleted = (rc == 0);
             break;
         }
@@ -1790,6 +1967,10 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
     ];
     
     [operator setContinuationChain:continuationBlock];
+    __weak typeof(self) weakSelf = self;
+    [operator setWakeHandler:^{
+        [weakSelf.associatedLoop explicitRequestHandle];
+    }];
     
     if (completionSemaphore) {
         [operator onTermination:^{
@@ -1850,7 +2031,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
         // it's a bug
         // looks like libssh2 reading with dirty memory data
         if (rc == LIBSSH2_ERROR_EAGAIN) {
-            usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+            NSRWaitForSessionSocket(session, self.associatedSocket, date, 50);
             continue;
         }
         break;
@@ -1868,6 +2049,10 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
                                                                      withTargetPort:targetPort
                                                                         withTimeout:self.operationTimeout];
     [operator setContinuationChain:continuationBlock];
+    __weak typeof(self) weakSelf = self;
+    [operator setWakeHandler:^{
+        [weakSelf.associatedLoop explicitRequestHandle];
+    }];
     
     if (completionSemaphore) {
         [operator onTermination:^{
@@ -1950,7 +2135,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
         }
         long rc = libssh2_session_last_errno(session);
         if (rc == LIBSSH2_ERROR_EAGAIN) {
-            usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+            NSRWaitForSessionSocket(session, self.associatedSocket, deadline, 50);
             continue;
         }
         break;
@@ -2149,7 +2334,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
         channel = libssh2_channel_open_session(session);
         if (channel) { break; }
         if (libssh2_session_last_errno(session) == LIBSSH2_ERROR_EAGAIN) {
-            usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+            NSRWaitForSessionSocket(session, self.associatedSocket, deadline, 50);
             continue;
         }
         break;
@@ -2174,7 +2359,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
         }
         execRC = libssh2_channel_exec(channel, [sudoCmd UTF8String]);
         if (execRC == LIBSSH2_ERROR_EAGAIN) {
-            usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+            NSRWaitForSessionSocket(session, self.associatedSocket, deadline, 50);
             continue;
         }
         break;
@@ -2210,7 +2395,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
                 while (sent < remaining && [deadline timeIntervalSinceNow] > 0) {
                     ssize_t w = libssh2_channel_write(channel, ptr + sent, remaining - sent);
                     if (w == LIBSSH2_ERROR_EAGAIN) {
-                        usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+                        NSRWaitForSessionSocket(session, self.associatedSocket, deadline, 50);
                         continue;
                     }
                     if (w < 0) { break; }
@@ -2259,7 +2444,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
         }
         long rc = libssh2_session_last_errno(session);
         if (rc == LIBSSH2_ERROR_EAGAIN) {
-            usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+            NSRWaitForSessionSocket(session, self.associatedSocket, deadline, 50);
             continue;
         }
         break;
@@ -2463,15 +2648,9 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
     }
     LIBSSH2_SESSION *session = self.associatedSession;
     LIBSSH2_SFTP *sftp = self.associatedFileTransfer;
-    LIBSSH2_SFTP_HANDLE *handle = [self unsafeFileTransferOpenFileHandlerWithSession:session
-                                                                            withSFTP:sftp
-                                                                            withPath:atPath
-                                                                            withFlag:LIBSSH2_FXF_READ
-                                                                            withMode:0];
-    if (!handle) {
-        return NULL;
-    }
-    
+    const char *cpath = [atPath UTF8String];
+    unsigned int cpathLen = (unsigned int)strlen(cpath);
+
     LIBSSH2_SFTP_ATTRIBUTES fileAttributes = { 0 };
     BOOL statSuccess = NO;
     ssize_t lastRC = 0;
@@ -2482,7 +2661,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
             libssh2_session_set_last_error(session, LIBSSH2_ERROR_TIMEOUT, NULL);
             break;
         }
-        ssize_t rc = libssh2_sftp_fstat(handle, &fileAttributes);
+        ssize_t rc = libssh2_sftp_stat_ex(sftp, cpath, cpathLen, LIBSSH2_SFTP_STAT, &fileAttributes);
         lastRC = rc;
         if (rc == LIBSSH2_ERROR_EAGAIN) {
             NSRWaitForSessionSocket(session, self.associatedSocket, date, 50);
@@ -2495,21 +2674,56 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
         break;
     }
 
-    BOOL transportHealthy = statSuccess || ![self isFatalTransportError:(long)lastRC];
-    [self unsafeCloseSFTPHandle:handle isDir:NO transportHealthy:transportHealthy];
-
+    [self unsafeReadLastError];
     if (!statSuccess) {
+        BOOL transportHealthy = ![self isFatalTransportError:(long)lastRC];
         NSString *reason = [self unsafeDescribeSFTPFailureWithSession:session
                                                                  sftp:transportHealthy ? sftp : NULL
                                                                    rc:(long)lastRC
                                                              fallback:@"remote permission denied"];
         [self unsafeFileTransferSetErrorForFile:atPath pathIsRemote:YES failureReason:reason];
+        if (!transportHealthy) {
+            [self unsafeDisconnect];
+        }
         return NULL;
     }
     NSRemoteFile *file = [[NSRemoteFile alloc] initWithFilename:atPath.lastPathComponent];
     [file populateAttributes:fileAttributes];
-    
     return file;
+}
+
+- (nullable NSString *)unsafeRealPathAt:(NSString *)atPath {
+    if (![self unsafeValidateSessionSFTP]) {
+        return NULL;
+    }
+    LIBSSH2_SESSION *session = self.associatedSession;
+    LIBSSH2_SFTP *sftp = self.associatedFileTransfer;
+    const char *cpath = [atPath UTF8String];
+    unsigned int cpathLen = (unsigned int)strlen(cpath);
+    char target[4096];
+    int rc = 0;
+    NSDate *date = [[NSDate alloc] initWithTimeIntervalSinceNow:MAX([self.operationTimeout doubleValue], 1.0)];
+    while (!self.destroyed) {
+        if ([date timeIntervalSinceNow] < 0) {
+            rc = LIBSSH2_ERROR_TIMEOUT;
+            libssh2_session_set_last_error(session, LIBSSH2_ERROR_TIMEOUT, NULL);
+            break;
+        }
+        rc = libssh2_sftp_symlink_ex(sftp, cpath, cpathLen, target, sizeof(target), LIBSSH2_SFTP_REALPATH);
+        if (rc == LIBSSH2_ERROR_EAGAIN) {
+            NSRWaitForSessionSocket(session, self.associatedSocket, date, 50);
+            continue;
+        }
+        break;
+    }
+    [self unsafeReadLastError];
+    if (rc <= 0) {
+        if (rc < 0 && [self isFatalTransportError:(long)rc]) {
+            [self unsafeDisconnect];
+        }
+        return NULL;
+    }
+    return [[NSString alloc] initWithBytes:target length:(NSUInteger)rc encoding:NSUTF8StringEncoding];
 }
 
 - (BOOL)unsafeUploadForFile:(NSString*)atPath
@@ -2579,27 +2793,38 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
         BOOL writeOK = YES;
         BOOL transportHealthy = YES;
         ssize_t lastRC = 0;
-        size_t buffered = 0;
+        size_t bufOffset = 0;
+        size_t bufEnd = 0;
         BOOL eofReached = NO;
         NSTimeInterval stallTimeout = [self transferStallTimeout];
         NSDate *stallDate = [[NSDate alloc] initWithTimeIntervalSinceNow:stallTimeout];
-        // Sliding-window feed: keep the 512 KiB buffer topped up after every
-        // acknowledged write so libssh2's SFTP write pipeline never drains to
-        // zero between chunks (eliminating per-chunk RTT bubbles).
+        nsremoteshell_activity_begin();
+        // Sliding-window feed with a read-head cursor: keep at least half of
+        // the 512 KiB buffer filled so libssh2's SFTP write pipeline stays
+        // saturated without memmove'ing the remaining tail on every write.
         while (!self.destroyed) {
             if (continuationBlock && !continuationBlock()) { writeOK = NO; transportHealthy = NO; break; }
             if (!self.isConnectedFileTransfer) { writeOK = NO; transportHealthy = NO; break; }
-            if (!eofReached && buffered < SFTP_BUFFER_SIZE) {
-                size_t nread = fread(buff + buffered, 1, SFTP_BUFFER_SIZE - buffered, f);
+            size_t available = bufEnd - bufOffset;
+            if (!eofReached && available < SFTP_BUFFER_SIZE / 2) {
+                if (bufOffset > 0) {
+                    if (available > 0) {
+                        memmove(buff, buff + bufOffset, available);
+                    }
+                    bufOffset = 0;
+                    bufEnd = available;
+                }
+                size_t nread = fread(buff + bufEnd, 1, SFTP_BUFFER_SIZE - bufEnd, f);
                 if (nread > 0) {
-                    buffered += nread;
+                    bufEnd += nread;
                 } else {
                     if (ferror(f)) { writeOK = NO; break; }
                     eofReached = YES;
                 }
+                available = bufEnd - bufOffset;
             }
-            if (buffered == 0) { break; }
-            ssize_t rc = libssh2_sftp_write(sftpHandle, buff, buffered);
+            if (available == 0) { break; }
+            ssize_t rc = libssh2_sftp_write(sftpHandle, buff + bufOffset, available);
             if (rc == LIBSSH2_ERROR_EAGAIN) {
                 if ([stallDate timeIntervalSinceNow] < 0) {
                     lastRC = LIBSSH2_ERROR_TIMEOUT;
@@ -2619,12 +2844,10 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
             }
             if (rc > 0) {
                 sent_size += rc;
-                size_t consumed = (size_t)rc;
-                if (consumed < buffered) {
-                    memmove(buff, buff + consumed, buffered - consumed);
-                    buffered -= consumed;
-                } else {
-                    buffered = 0;
+                bufOffset += (size_t)rc;
+                if (bufOffset == bufEnd) {
+                    bufOffset = 0;
+                    bufEnd = 0;
                 }
                 stallDate = [[NSDate alloc] initWithTimeIntervalSinceNow:stallTimeout];
             }
@@ -2643,6 +2866,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
                 }
             }
         }
+        nsremoteshell_activity_end();
         free(buff);
         fclose(f);
         [self unsafeReadLastError];
@@ -2692,7 +2916,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
         }
         long rc = libssh2_session_last_errno(session);
         if (rc == LIBSSH2_ERROR_EAGAIN) {
-            usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+            NSRWaitForSessionSocket(session, self.associatedSocket, date, 50);
             continue;
         }
         break;
@@ -2721,7 +2945,6 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
     while (sent_size < total_size) {
         if (continuationBlock && !continuationBlock()) { break; }
         if (!self.isConnectedFileTransfer) { break; }
-        memset(buff, 0, SFTP_BUFFER_SIZE);
         read_size = fread(buff, 1, SFTP_BUFFER_SIZE, f);
         if (read_size <= 0) {
             break; // done or error
@@ -2737,7 +2960,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
             }
             rc = libssh2_channel_write(channel, ptr, read_size);
             if (rc == LIBSSH2_ERROR_EAGAIN) {
-                usleep(LIBSSH2_CONTINUE_EAGAIN_WAIT);
+                NSRWaitForSessionSocket(session, self.associatedSocket, date, 50);
                 continue;
             } else if (rc > 0) {
                 // rc indicates how many bytes were written this time
@@ -2875,6 +3098,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
 //    NSRLog(@"removing file %@", atPath);
     
     return [self unsafeDeleteRecursivelyForPathAndReturnContinue:atPath
+                                                       knownFile:nil
                                                      withSession:session
                                          withFileTransferHandler:sftp
                                                            depth:0
@@ -2951,6 +3175,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
 }
 
 - (BOOL)unsafeDeleteRecursivelyForPathAndReturnContinue:(NSString*)atPath
+                                              knownFile:(nullable NSRemoteFile *)knownFile
                                             withSession:(LIBSSH2_SESSION*)session
                                 withFileTransferHandler:(LIBSSH2_SFTP*)sftp
                                                   depth:(int)depth
@@ -2966,20 +3191,20 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
         return NO;
     }
     
-    // get file info at path
-    NSRemoteFile *file = [self unsafeGetFileInfo:atPath];
+    // Reuse directory-listing metadata for children instead of issuing an
+    // extra SFTP stat round trip per file.
+    NSRemoteFile *file = knownFile ?: [self unsafeGetFileInfo:atPath];
     if (![self unsafeValidateSessionSFTP]) { return NO; }
     session = self.associatedSession;
     sftp = self.associatedFileTransfer;
-    // note that we are unable to get handler for fstat with a dead link
-    // call unlink is still possible, but we are unable to check for isDir
-    if (file && file.isDirectory) {
+    if (file && file.isDirectory && !file.isLink) {
         NSURL *curr = [[NSURL alloc] initFileURLWithPath:atPath];
         NSArray<NSRemoteFile*> *array = [self unsafeGetDirFileListAt:curr.path];
         if (![self unsafeValidateSessionSFTP]) { return NO; }
-        for (NSRemoteFile *file in array) {
-            NSURL *res = [curr URLByAppendingPathComponent:file.name];
+        for (NSRemoteFile *child in array) {
+            NSURL *res = [curr URLByAppendingPathComponent:child.name];
             BOOL ret = [self unsafeDeleteRecursivelyForPathAndReturnContinue:res.path
+                                                                   knownFile:child
                                                                  withSession:session
                                                      withFileTransferHandler:sftp
                                                                        depth:depth + 1
@@ -3136,6 +3361,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
     ssize_t lastRC = 0;
     NSTimeInterval stallTimeout = [self transferStallTimeout];
     date = [[NSDate alloc] initWithTimeIntervalSinceNow:stallTimeout];
+    nsremoteshell_activity_begin();
     while (!self.destroyed) {
         if (continuationBlock && !continuationBlock()) { readOK = NO; transportHealthy = NO; break; }
         if (!self.isConnectedFileTransfer) { readOK = NO; transportHealthy = NO; break; }
@@ -3188,6 +3414,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
             }
         }
     }
+    nsremoteshell_activity_end();
     free(buff);
     [self unsafeReadLastError];
     long long totalReported = expectedSize >= 0 ? expectedSize : recv_size;
@@ -3266,6 +3493,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
     NSDate *stallDate = [[NSDate alloc] initWithTimeIntervalSinceNow:stallTimeout];
     NSDate *lastProgress = [[NSDate alloc] initWithTimeIntervalSince1970:0];
 
+    nsremoteshell_activity_begin();
     while (!self.destroyed && (length == 0 || recvSize < length)) {
         if (continuationBlock && !continuationBlock()) { readOK = NO; transportHealthy = NO; break; }
         if (!self.isConnectedFileTransfer) { readOK = NO; transportHealthy = NO; break; }
@@ -3319,6 +3547,7 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
             }
         }
     }
+    nsremoteshell_activity_end();
 
     free(buff);
     close(f);
@@ -3343,7 +3572,194 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
     return complete;
 }
 
+- (BOOL)unsafeDownloadChunksFromFile:(NSString *)atFullPath
+                         toLocalPath:(NSString *)toFullPath
+                           nextChunk:(BOOL (^)(unsigned long long *outOffset,
+                                               unsigned long long *outLength,
+                                               NSInteger *outIndex))nextChunk
+                     onChunkProgress:(nullable void (^)(NSInteger chunkIndex, long long chunkBytesCompleted))onChunkProgress
+                     onChunkComplete:(nullable void (^)(NSInteger chunkIndex))onChunkComplete
+                         onChunkFail:(nullable BOOL (^)(NSInteger chunkIndex, NSString * _Nullable error))onChunkFail
+             withContinuationHandler:(nullable BOOL (^)(void))continuationBlock
+{
+    if (!nextChunk) { return YES; }
+    if (![self unsafeValidateSessionSFTP]) {
+        [self unsafeFileTransferSetErrorForFile:atFullPath pathIsRemote:YES failureReason:@"broken connection"];
+        return NO;
+    }
+    LIBSSH2_SESSION *session = self.associatedSession;
+    LIBSSH2_SFTP *sftp = self.associatedFileTransfer;
+    LIBSSH2_SFTP_HANDLE *handle = [self unsafeFileTransferOpenFileHandlerWithSession:session
+                                                                            withSFTP:sftp
+                                                                            withPath:atFullPath
+                                                                            withFlag:LIBSSH2_FXF_READ
+                                                                            withMode:0];
+    if (!handle) {
+        return NO;
+    }
+
+    int f = open([toFullPath UTF8String], O_WRONLY | O_CREAT, 0644);
+    if (f < 0) {
+        [self unsafeCloseSFTPHandle:handle isDir:NO transportHealthy:YES];
+        [self unsafeFileTransferSetErrorForFile:toFullPath pathIsRemote:NO failureReason:@"failed to open local file"];
+        return NO;
+    }
+
+    char *buff = (char *)malloc(SFTP_BUFFER_SIZE);
+    if (!buff) {
+        close(f);
+        [self unsafeCloseSFTPHandle:handle isDir:NO transportHealthy:YES];
+        [self unsafeFileTransferSetErrorForFile:atFullPath pathIsRemote:YES failureReason:@"failed to allocate transfer buffer"];
+        return NO;
+    }
+
+    BOOL allOK = YES;
+    BOOL transportHealthy = YES;
+    unsigned long long currentHandleOffset = 0;
+    NSTimeInterval stallTimeout = [self transferStallTimeout];
+
+    nsremoteshell_activity_begin();
+    while (!self.destroyed) {
+        if (continuationBlock && !continuationBlock()) {
+            allOK = NO;
+            transportHealthy = NO;
+            break;
+        }
+        if (!self.isConnectedFileTransfer) {
+            allOK = NO;
+            transportHealthy = NO;
+            break;
+        }
+
+        unsigned long long offset = 0;
+        unsigned long long length = 0;
+        NSInteger chunkIndex = 0;
+        if (!nextChunk(&offset, &length, &chunkIndex)) {
+            break;
+        }
+
+        // Skip seek when the next chunk continues immediately where the last
+        // one ended so libssh2's read-ahead pipeline stays warm.
+        if (offset != currentHandleOffset) {
+            libssh2_sftp_seek64(handle, (libssh2_uint64_t)offset);
+            currentHandleOffset = offset;
+        }
+
+        unsigned long long recvSize = 0;
+        BOOL readOK = YES;
+        ssize_t lastRC = 0;
+        NSDate *stallDate = [[NSDate alloc] initWithTimeIntervalSinceNow:stallTimeout];
+        NSDate *lastProgress = [[NSDate alloc] initWithTimeIntervalSince1970:0];
+
+        while (!self.destroyed && (length == 0 || recvSize < length)) {
+            if (continuationBlock && !continuationBlock()) { readOK = NO; transportHealthy = NO; break; }
+            if (!self.isConnectedFileTransfer) { readOK = NO; transportHealthy = NO; break; }
+
+            size_t want = SFTP_BUFFER_SIZE;
+            if (length > 0 && (length - recvSize) < want) {
+                want = (size_t)(length - recvSize);
+            }
+            ssize_t n = libssh2_sftp_read(handle, buff, want);
+            if (n < 0) {
+                if (n == LIBSSH2_ERROR_EAGAIN) {
+                    if ([stallDate timeIntervalSinceNow] < 0) {
+                        lastRC = LIBSSH2_ERROR_TIMEOUT;
+                        libssh2_session_set_last_error(session, LIBSSH2_ERROR_TIMEOUT, NULL);
+                        readOK = NO;
+                        transportHealthy = NO;
+                        break;
+                    }
+                    NSRWaitForSessionSocket(session, self.associatedSocket, stallDate, 50);
+                    continue;
+                }
+                lastRC = n;
+                readOK = NO;
+                transportHealthy = ![self isFatalTransportError:(long)n];
+                break;
+            }
+            if (n == 0) {
+                break;
+            }
+            ssize_t writtenOffset = 0;
+            while (writtenOffset < n) {
+                ssize_t w = pwrite(f,
+                                   buff + writtenOffset,
+                                   (size_t)(n - writtenOffset),
+                                   (off_t)(offset + recvSize + (unsigned long long)writtenOffset));
+                if (w < 0) {
+                    if (errno == EINTR) { continue; }
+                    readOK = NO;
+                    break;
+                }
+                writtenOffset += w;
+            }
+            if (!readOK) { break; }
+            recvSize += (unsigned long long)n;
+            currentHandleOffset += (unsigned long long)n;
+            stallDate = [[NSDate alloc] initWithTimeIntervalSinceNow:stallTimeout];
+            if (onChunkProgress) {
+                NSDate *now = [[NSDate alloc] init];
+                if ([now timeIntervalSinceDate:lastProgress] > 0.1) {
+                    lastProgress = now;
+                    onChunkProgress(chunkIndex, (long long)recvSize);
+                }
+            }
+        }
+
+        if (onChunkProgress) {
+            onChunkProgress(chunkIndex, (long long)recvSize);
+        }
+
+        BOOL complete = readOK && (length == 0 || recvSize == length);
+        if (complete) {
+            if (onChunkComplete) {
+                onChunkComplete(chunkIndex);
+            }
+        } else {
+            NSString *reason = lastRC < 0
+                ? [self unsafeDescribeSFTPFailureWithSession:session
+                                                        sftp:transportHealthy ? sftp : NULL
+                                                          rc:(long)lastRC
+                                                    fallback:@"transport receive did not write full data"]
+                : @"transport receive did not write full data";
+            [self unsafeFileTransferSetErrorForFile:atFullPath pathIsRemote:YES failureReason:reason];
+            BOOL shouldContinue = NO;
+            if (onChunkFail) {
+                shouldContinue = onChunkFail(chunkIndex, reason);
+            }
+            if (!transportHealthy || !shouldContinue) {
+                allOK = NO;
+                break;
+            }
+            // Force a fresh seek on the next chunk after a partial/failed read.
+            currentHandleOffset = ULLONG_MAX;
+        }
+    }
+    nsremoteshell_activity_end();
+
+    free(buff);
+    close(f);
+    [self unsafeReadLastError];
+    [self unsafeCloseSFTPHandle:handle isDir:NO transportHealthy:transportHealthy];
+    return allOK;
+}
+
 - (BOOL)unsafeDownloadRecursiveAtPath:(NSString*)atPath
+                          toLocalPath:(NSString*)toPath
+                           onProgress:(NSRemoteFileTransferProgressBlock)onProgress
+              withContinuationHandler:(BOOL (^)(void))continuationBlock
+                                depth:(int)depth
+{
+    return [self unsafeDownloadRecursiveAtPath:atPath
+                                     knownFile:nil
+                                   toLocalPath:toPath
+                                    onProgress:onProgress
+                       withContinuationHandler:continuationBlock
+                                         depth:depth];
+}
+
+- (BOOL)unsafeDownloadRecursiveAtPath:(NSString*)atPath
+                            knownFile:(nullable NSRemoteFile *)knownFile
                           toLocalPath:(NSString*)toPath // target path, full path or inherit name from target
                            onProgress:(NSRemoteFileTransferProgressBlock)onProgress
               withContinuationHandler:(BOOL (^)(void))continuationBlock
@@ -3385,8 +3801,8 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
             }
         } while (false);
         
-        // get list from remote
-        NSRemoteFile *file = [self unsafeGetFileInfo:atPath];
+        // Reuse readdir metadata for non-symlinks to skip per-entry stat RTTs.
+        NSRemoteFile *file = (knownFile && !knownFile.isLink) ? knownFile : [self unsafeGetFileInfo:atPath];
         if (![self unsafeValidateSessionSFTP]) { return NO; }
         if (file && file.isDirectory) {
             NSArray<NSRemoteFile*> *array = [self unsafeGetDirFileListAt:atPath];
@@ -3409,10 +3825,11 @@ static NSData *NSRAgentKeyBlob(NSString *publicKey) {
                 return NO;
             }
             NSURL *base = [[NSURL alloc] initFileURLWithPath:atPath];
-            for (NSRemoteFile *file in array) {
-                NSURL *targetPath = [base URLByAppendingPathComponent:file.name];
-                NSURL *localTargetPath = [localBase URLByAppendingPathComponent:file.name];
+            for (NSRemoteFile *child in array) {
+                NSURL *targetPath = [base URLByAppendingPathComponent:child.name];
+                NSURL *localTargetPath = [localBase URLByAppendingPathComponent:child.name];
                 int ret = [self unsafeDownloadRecursiveAtPath:targetPath.path
+                                                    knownFile:child
                                                   toLocalPath:localTargetPath.path
                                                    onProgress:onProgress
                                       withContinuationHandler:continuationBlock

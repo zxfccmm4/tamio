@@ -41,6 +41,7 @@ struct SettingView: View {
     var body: some View {
         List {
             // MARK: Appearance & Terminal
+
             Section("Appearance & Terminal") {
                 Picker(selection: $appearance) {
                     Text("System").tag(AppearancePreference.system.rawValue)
@@ -106,6 +107,7 @@ struct SettingView: View {
             }
 
             // MARK: Sessions & Security
+
             Section {
                 Toggle(isOn: $store.openInterfaceAutomatically) {
                     settingLabel("Open Terminal Automatically", icon: "terminal.fill", tint: .blue)
@@ -148,6 +150,7 @@ struct SettingView: View {
             }
 
             // MARK: Sync, Backup & Files
+
             Section("Sync & Files") {
                 NavigationLink {
                     ScrollView {
@@ -203,6 +206,7 @@ struct SettingView: View {
             }
 
             // MARK: SSH & Monitor
+
             Section("SSH & Monitor") {
                 Stepper(value: $store.timeout, in: 2 ... 30) {
                     HStack(spacing: 12) {
@@ -263,6 +267,7 @@ struct SettingView: View {
             }
 
             // MARK: AI Assistant
+
             Section {
                 NavigationLink {
                     AIProviderSettingsView(store: AIProviderStore.shared)
@@ -307,8 +312,8 @@ struct SettingView: View {
                     get: { ServerAssistant.shared.contextTokenBudget },
                     set: { ServerAssistant.shared.contextTokenBudget = $0 }
                 )) {
-                    Text("32K").tag(32_000)
-                    Text("64K").tag(64_000)
+                    Text("32K").tag(32000)
+                    Text("64K").tag(64000)
                     Text("128K").tag(128_000)
                     Text("200K").tag(200_000)
                     Text("400K").tag(400_000)
@@ -344,6 +349,7 @@ struct SettingView: View {
             }
 
             // MARK: Activity & Diagnostics
+
             Section("Activity & Diagnostics") {
                 NavigationLink {
                     MobileAgentActivityPage()
@@ -358,9 +364,11 @@ struct SettingView: View {
             }
 
             // MARK: Software Update
+
             MobileUpdateSettingsSection()
 
             // MARK: About
+
             Section("About") {
                 NavigationLink {
                     AboutView()
@@ -402,11 +410,11 @@ struct SettingView: View {
 
     private var syncStatusLabel: String {
         switch sync.status {
-        case .off: return String(localized: "Off")
-        case .syncing: return String(localized: "Syncing…")
-        case .synced: return String(localized: "On")
-        case .locked: return String(localized: "Locked")
-        case .unavailable, .unreadable, .failed: return String(localized: "Unavailable")
+        case .off: String(localized: "Off")
+        case .syncing: String(localized: "Syncing…")
+        case .synced: String(localized: "On")
+        case .locked: String(localized: "Locked")
+        case .unavailable, .unreadable, .failed: String(localized: "Unavailable")
         }
     }
 }
@@ -490,9 +498,9 @@ enum AppearancePreference: String, CaseIterable {
 
     var style: UIUserInterfaceStyle {
         switch self {
-        case .system: return .unspecified
-        case .light: return .light
-        case .dark: return .dark
+        case .system: .unspecified
+        case .light: .light
+        case .dark: .dark
         }
     }
 
@@ -521,25 +529,25 @@ enum HapticsIntensity: String, CaseIterable, Identifiable {
 
     var localizedTitle: LocalizedStringKey {
         switch self {
-        case .light: return "Soft"
-        case .medium: return "Medium"
-        case .heavy: return "Heavy"
+        case .light: "Soft"
+        case .medium: "Medium"
+        case .heavy: "Heavy"
         }
     }
 
     var feedbackStyle: UIImpactFeedbackGenerator.FeedbackStyle {
         switch self {
-        case .light: return .light
-        case .medium: return .medium
-        case .heavy: return .heavy
+        case .light: .light
+        case .medium: .medium
+        case .heavy: .heavy
         }
     }
 
     var intensityValue: CGFloat {
         switch self {
-        case .light: return 0.55
-        case .medium: return 0.80
-        case .heavy: return 1.0
+        case .light: 0.55
+        case .medium: 0.80
+        case .heavy: 1.0
         }
     }
 }

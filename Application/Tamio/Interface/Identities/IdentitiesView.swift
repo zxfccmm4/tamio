@@ -46,9 +46,7 @@ struct IdentitiesView: View {
             search: $searchText,
             searchPrompt: "Search identities",
             primary: ToolbarAction("New Key", systemImage: "plus", primary: true) { creating = true }
-        ) {
-        } trailing: {
-        } header: {
+        ) {} trailing: {} header: {
             PageTitle("Identities")
         } content: {
             if store.identityGroup.shared.isEmpty {
@@ -70,7 +68,7 @@ struct IdentitiesView: View {
                             .id(selection)
                     } else {
                         EmptyStateView("Select an identity", systemImage: "person")
-                        .rxCard()
+                            .rxCard()
                     }
                 }
             }

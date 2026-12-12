@@ -1,6 +1,6 @@
 import GhosttyTerminal
-import XCTest
 @testable import TamioTerminal
+import XCTest
 
 final class ConfigurationRuntimeTests: XCTestCase {
     func testKeybindingGrammarAndArguments() {
@@ -15,6 +15,7 @@ final class ConfigurationRuntimeTests: XCTestCase {
         XCTAssertFalse(ConfigKeybinding("ctrl+k=resize_split:sideways,-1").errors.isEmpty)
         XCTAssertEqual(ConfigKeybindingCatalog.shared.actions.count, 83)
     }
+
     @MainActor func testSandboxIsolationChainsHistoryAndCompletion() throws {
         let shell = ConfigSandbox()
         shell.input = "mkdir Demo && cd Demo && touch hello && ls"
@@ -31,10 +32,11 @@ final class ConfigurationRuntimeTests: XCTestCase {
         XCTAssertThrowsError(try ConfigSandbox.tokenize("echo 'unfinished"))
         XCTAssertEqual(shell.path("../../Documents"), "/Documents")
     }
-    @MainActor func testExplicitGhosttyDefaultCanOverrideTamioLegacyDefault() {
+
+    @MainActor func testExplicitGhosttyDefaultCanOverrideTamioLegacyDefault() throws {
         var doc = ConfigDocument()
-        let size = ConfigCatalog.shared.registry["fontSize"]!.defaultValue.text
-        let thicken = ConfigCatalog.shared.registry["fontThicken"]!.defaultValue.text
+        let size = try XCTUnwrap(ConfigCatalog.shared.registry["fontSize"]?.defaultValue.text)
+        let thicken = try XCTUnwrap(ConfigCatalog.shared.registry["fontThicken"]?.defaultValue.text)
         doc.set("font-size", [size]); doc.set("font-thicken", [thicken])
         XCTAssertEqual(doc.overrides["font-size"], [size])
         XCTAssertFalse(doc.serialized().contains("font-size ="))
@@ -42,6 +44,7 @@ final class ConfigurationRuntimeTests: XCTestCase {
         XCTAssertTrue(runtime.contains("font-size = \(size)"))
         XCTAssertTrue(runtime.contains("font-thicken = \(thicken)"))
     }
+
     @MainActor func testRuntimeFilterAndDualThemes() throws {
         TestHost.prepare()
         var doc = ConfigDocument()
@@ -60,16 +63,18 @@ final class ConfigurationRuntimeTests: XCTestCase {
         XCTAssertThrowsError(try TamioTerminalConfiguration.apply(doc, to: controller))
         XCTAssertEqual(controller.renderedConfig, before)
     }
+
     func testCompoundDurationValidation() throws {
         let enPath = try XCTUnwrap(Bundle.module.path(forResource: "en", ofType: "lproj"))
         let enBundle = try XCTUnwrap(Bundle(path: enPath))
-        XCTAssertEqual(ConfigDuration.humanize(try ConfigDuration.parse("1h30m", allowEmpty: false), bundle: enBundle), "1 hour, 30 minutes")
+        XCTAssertEqual(try ConfigDuration.humanize(ConfigDuration.parse("1h30m", allowEmpty: false), bundle: enBundle), "1 hour, 30 minutes")
         XCTAssertEqual(try ConfigDuration.parse("4ms", allowEmpty: false).first?.1, "ms")
         XCTAssertThrowsError(try ConfigDuration.parse("1s2s", allowEmpty: false))
         XCTAssertThrowsError(try ConfigDuration.parse("-1m", allowEmpty: false))
         XCTAssertThrowsError(try ConfigDuration.parse("1.5s", allowEmpty: false))
         XCTAssertTrue(try ConfigDuration.parse("", allowEmpty: true).isEmpty)
     }
+
     func testScrollMultiplierLabelsAndDefaults() {
         XCTAssertEqual(ConfigPairCodec.parse("discrete:3,precision:1", scroll: true).values, ["1", "3"])
         XCTAssertEqual(ConfigPairCodec.parse("precision:2", scroll: true).values, ["2", "3"])
@@ -77,6 +82,7 @@ final class ConfigurationRuntimeTests: XCTestCase {
         XCTAssertEqual(ConfigPairCodec.parse("", scroll: true).values, ["1", "3"])
         XCTAssertTrue(ConfigPairCodec.parse("2", scroll: true).linked)
     }
+
     @MainActor func testApplyPreservesSurfaceAndFractionalFontForNewSessions() async throws {
         TestHost.prepare()
         defer { try? TamioTerminalConfiguration.apply(ConfigEditorModel.storedDocument()) }
@@ -112,9 +118,10 @@ final class ConfigurationRuntimeTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(native.fontSize, 20, "Reappearance must preserve local toolbar zoom")
     }
+
     @MainActor func testDraftPersistenceUndoAndFailedImport() throws {
         let suite = "TamioConfigurationTests.\(UUID())"
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = ConfigEditorModel(defaults: defaults)
         model.edit { $0.set("background", ["#123456"]) }

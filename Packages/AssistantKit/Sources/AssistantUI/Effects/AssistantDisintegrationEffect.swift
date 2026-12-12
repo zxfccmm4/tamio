@@ -17,9 +17,9 @@ import CoreGraphics
 import SwiftUI
 
 #if os(iOS)
-import UIKit
+    import UIKit
 #elseif os(macOS)
-import AppKit
+    import AppKit
 #endif
 
 // MARK: - Controller
@@ -35,11 +35,11 @@ public final class AssistantDisintegrationController {
     @ObservationIgnored private var toastTask: Task<Void, Never>?
 
     #if os(iOS)
-    @ObservationIgnored weak var metalOverlayView: AssistantDustMetalHostView?
-    @ObservationIgnored var targetViews: [UUID: WeakUIViewBox] = [:]
+        @ObservationIgnored weak var metalOverlayView: AssistantDustMetalHostView?
+        @ObservationIgnored var targetViews: [UUID: WeakUIViewBox] = [:]
     #elseif os(macOS)
-    @ObservationIgnored weak var metalOverlayView: AssistantDustMetalHostView?
-    @ObservationIgnored var targetViews: [UUID: WeakNSViewBox] = [:]
+        @ObservationIgnored weak var metalOverlayView: AssistantDustMetalHostView?
+        @ObservationIgnored var targetViews: [UUID: WeakNSViewBox] = [:]
     #endif
 
     public init() {}
@@ -128,7 +128,10 @@ public final class AssistantDisintegrationController {
             return
         }
 
-        if reduceMotion || AssistantDustMetalPipelines.shared == nil {
+        if reduceMotion || AssistantDustMetalPipelines.sharedIfReady == nil {
+            if !reduceMotion {
+                AssistantDustMetalPipelines.warmUpAsync()
+            }
             withAnimation(.easeOut(duration: 0.2)) {
                 onCommit()
             }
@@ -138,10 +141,24 @@ public final class AssistantDisintegrationController {
 
         AssistantHaptics.play(.disintegrate)
 
+        #if os(iOS)
+            var cachedWindowSnapshot: CachedWindowSnapshot?
+            let useSharedWindowSnapshot = uniqueIDs.count > 1
+        #endif
+
         var launchedCount = 0
         for (idx, id) in uniqueIDs.enumerated() {
             deletingIDs.insert(id)
-            if let captured = captureTarget(id: id), let image = captured.image {
+            #if os(iOS)
+                let captured = captureTarget(
+                    id: id,
+                    cachedWindowSnapshot: &cachedWindowSnapshot,
+                    useSharedWindowSnapshot: useSharedWindowSnapshot
+                )
+            #else
+                let captured = captureTarget(id: id)
+            #endif
+            if let captured, let image = captured.image {
                 let emission = AssistantDustEmission(
                     frame: captured.rect,
                     image: image,
@@ -193,86 +210,137 @@ public final class AssistantDisintegrationController {
         let image: CGImage?
     }
 
-    private func captureTarget(id: UUID) -> CapturedTarget? {
-        #if os(iOS)
-        guard let overlay = metalOverlayView,
-              let target = targetViews[id]?.view,
-              target.window != nil,
-              overlay.window != nil
-        else {
-            return nil
+    #if os(iOS)
+        private struct CachedWindowSnapshot {
+            weak var window: UIWindow?
+            let image: CGImage
+            let scale: CGFloat
         }
 
-        // Inside SwiftUI `List`, capture the enclosing `UICollectionViewCell` so the
-        // rounded insetGrouped card surface and full row pixels disintegrate cleanly
-        // with transparent rounded corners and zero surrounding bleed.
-        if let cell = enclosingCollectionViewCell(from: target) {
-            let rect = cell.convert(cell.bounds, to: overlay)
-            guard rect.width > 4, rect.height > 4 else { return nil }
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = min(overlay.window?.screen.scale ?? UIScreen.main.scale, 2.0)
-            format.opaque = false
-            let renderer = UIGraphicsImageRenderer(bounds: cell.bounds, format: format)
-            let uiImage = renderer.image { _ in
-                cell.drawHierarchy(in: cell.bounds, afterScreenUpdates: false)
+        private func captureTarget(
+            id: UUID,
+            cachedWindowSnapshot: inout CachedWindowSnapshot?,
+            useSharedWindowSnapshot: Bool
+        ) -> CapturedTarget? {
+            guard let overlay = metalOverlayView,
+                  let target = targetViews[id]?.view,
+                  target.window != nil,
+                  overlay.window != nil
+            else {
+                return nil
             }
-            return CapturedTarget(rect: rect, image: uiImage.cgImage)
+
+            // Inside SwiftUI `List`, capture the enclosing `UICollectionViewCell` so the
+            // rounded insetGrouped card surface and full row pixels disintegrate cleanly
+            // with transparent rounded corners and zero surrounding bleed.
+            if let cell = enclosingCollectionViewCell(from: target) {
+                let rect = cell.convert(cell.bounds, to: overlay)
+                guard rect.width > 4, rect.height > 4 else { return nil }
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = min(overlay.window?.screen.scale ?? UIScreen.main.scale, 2.0)
+                format.opaque = false
+                let renderer = UIGraphicsImageRenderer(bounds: cell.bounds, format: format)
+                let uiImage = renderer.image { _ in
+                    cell.drawHierarchy(in: cell.bounds, afterScreenUpdates: false)
+                }
+                return CapturedTarget(rect: rect, image: uiImage.cgImage)
+            }
+
+            // Non-List targets (message bubbles, MarkdownStreamView, chat canvas):
+            // crop from the hosting window at the target's exact frame. For batch
+            // disintegrations, snapshot the window once and crop per target.
+            let rectInOverlay = target.convert(target.bounds, to: overlay)
+            guard rectInOverlay.width > 4, rectInOverlay.height > 4,
+                  let window = target.window
+            else { return nil }
+            let rectInWindow = target.convert(target.bounds, to: window)
+            let captureScale = min(window.screen.scale, 2.0)
+
+            if useSharedWindowSnapshot {
+                let snapshot: CachedWindowSnapshot?
+                if let existing = cachedWindowSnapshot, existing.window === window {
+                    snapshot = existing
+                } else {
+                    let format = UIGraphicsImageRendererFormat()
+                    format.scale = captureScale
+                    format.opaque = false
+                    let renderer = UIGraphicsImageRenderer(bounds: window.bounds, format: format)
+                    let uiImage = renderer.image { _ in
+                        window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+                    }
+                    if let cgImage = uiImage.cgImage {
+                        let created = CachedWindowSnapshot(window: window, image: cgImage, scale: captureScale)
+                        cachedWindowSnapshot = created
+                        snapshot = created
+                    } else {
+                        snapshot = nil
+                    }
+                }
+
+                if let snapshot {
+                    let fullBounds = CGRect(x: 0, y: 0, width: snapshot.image.width, height: snapshot.image.height)
+                    let pixelRect = CGRect(
+                        x: (rectInWindow.minX * snapshot.scale).rounded(.down),
+                        y: (rectInWindow.minY * snapshot.scale).rounded(.down),
+                        width: (rectInWindow.width * snapshot.scale).rounded(.up),
+                        height: (rectInWindow.height * snapshot.scale).rounded(.up)
+                    ).intersection(fullBounds)
+                    guard !pixelRect.isNull, pixelRect.width >= 2, pixelRect.height >= 2 else { return nil }
+                    return CapturedTarget(rect: rectInOverlay, image: snapshot.image.cropping(to: pixelRect))
+                }
+            }
+
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = captureScale
+            format.opaque = false
+            let renderer = UIGraphicsImageRenderer(size: rectInWindow.size, format: format)
+            let uiImage = renderer.image { ctx in
+                ctx.cgContext.translateBy(x: -rectInWindow.minX, y: -rectInWindow.minY)
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+            }
+            return CapturedTarget(rect: rectInOverlay, image: uiImage.cgImage)
         }
 
-        // Non-List targets (message bubbles, MarkdownStreamView, chat canvas):
-        // crop from the hosting window at the target's exact frame.
-        let rectInOverlay = target.convert(target.bounds, to: overlay)
-        guard rectInOverlay.width > 4, rectInOverlay.height > 4,
-              let window = target.window
-        else { return nil }
-        let rectInWindow = target.convert(target.bounds, to: window)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = min(window.screen.scale, 2.0)
-        format.opaque = false
-        let renderer = UIGraphicsImageRenderer(size: rectInWindow.size, format: format)
-        let uiImage = renderer.image { ctx in
-            ctx.cgContext.translateBy(x: -rectInWindow.minX, y: -rectInWindow.minY)
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
-        }
-        return CapturedTarget(rect: rectInOverlay, image: uiImage.cgImage)
+    #elseif os(macOS)
+        private func captureTarget(id: UUID) -> CapturedTarget? {
+            guard let overlay = metalOverlayView,
+                  let target = targetViews[id]?.view,
+                  target.window != nil,
+                  overlay.window != nil
+            else {
+                return nil
+            }
 
-        #elseif os(macOS)
-        guard let overlay = metalOverlayView,
-              let target = targetViews[id]?.view,
-              target.window != nil,
-              overlay.window != nil
-        else {
-            return nil
-        }
+            // `AssistantDustMetalHostView.isFlipped == true`, so `convert` returns top-left coordinates.
+            let rectInOverlay = target.convert(target.bounds, to: overlay)
+            guard rectInOverlay.width > 4, rectInOverlay.height > 4 else { return nil }
 
-        // `AssistantDustMetalHostView.isFlipped == true`, so `convert` returns top-left coordinates.
-        let rectInOverlay = target.convert(target.bounds, to: overlay)
-        guard rectInOverlay.width > 4, rectInOverlay.height > 4 else { return nil }
-
-        let host = overlay.superview ?? overlay
-        let rectInHost = target.convert(target.bounds, to: host)
-        var captured: CGImage?
-        if let rep = host.bitmapImageRepForCachingDisplay(in: rectInHost) {
-            host.cacheDisplay(in: rectInHost, to: rep)
-            captured = rep.cgImage
+            let host = overlay.superview ?? overlay
+            let rectInHost = target.convert(target.bounds, to: host)
+            var captured: CGImage?
+            if let rep = host.bitmapImageRepForCachingDisplay(in: rectInHost) {
+                host.cacheDisplay(in: rectInHost, to: rep)
+                captured = rep.cgImage
+            }
+            return CapturedTarget(rect: rectInOverlay, image: captured)
         }
-        return CapturedTarget(rect: rectInOverlay, image: captured)
-        #else
-        return nil
-        #endif
-    }
+    #else
+        private func captureTarget(id _: UUID) -> CapturedTarget? {
+            nil
+        }
+    #endif
 
     #if os(iOS)
-    private func enclosingCollectionViewCell(from view: UIView) -> UICollectionViewCell? {
-        var current: UIView? = view
-        for _ in 0 ..< 10 {
-            if let cell = current as? UICollectionViewCell {
-                return cell
+        private func enclosingCollectionViewCell(from view: UIView) -> UICollectionViewCell? {
+            var current: UIView? = view
+            for _ in 0 ..< 10 {
+                if let cell = current as? UICollectionViewCell {
+                    return cell
+                }
+                current = current?.superview
             }
-            current = current?.superview
+            return nil
         }
-        return nil
-    }
     #endif
 }
 
@@ -301,86 +369,166 @@ public struct AssistantDisintegrationHostModifier: ViewModifier {
                     .ignoresSafeArea(.keyboard)
             }
             .overlay(alignment: toastAlignment) {
-                if let toast = controller.toastMessage {
-                    HStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                        Text(toast)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.primary)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
-                    )
-                    .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
-                    .padding(.bottom, toastBottomPadding)
-                    .padding(.horizontal, 16)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .allowsHitTesting(false)
-                }
+                AssistantDisintegrationToastOverlay(
+                    controller: controller,
+                    bottomPadding: toastBottomPadding
+                )
             }
+            .task {
+                AssistantDustMetalPipelines.warmUpAsync()
+            }
+    }
+}
+
+private struct AssistantDisintegrationToastOverlay: View {
+    let controller: AssistantDisintegrationController
+    let bottomPadding: CGFloat
+
+    var body: some View {
+        if let toast = controller.toastMessage {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text(toast)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
+            )
+            .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+            .padding(.bottom, bottomPadding)
+            .padding(.horizontal, 16)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .allowsHitTesting(false)
+        }
     }
 }
 
 // MARK: - Platform Target Anchors
 
 #if os(iOS)
-final class WeakUIViewBox {
-    weak var view: UIView?
-    init(_ view: UIView) { self.view = view }
-}
-
-private struct DisintegrationTargetAnchor: UIViewRepresentable {
-    let id: UUID
-    let controller: AssistantDisintegrationController
-
-    func makeUIView(context _: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        view.backgroundColor = .clear
-        controller.targetViews[id] = WeakUIViewBox(view)
-        return view
+    final class WeakUIViewBox {
+        weak var view: UIView?
+        init(_ view: UIView) { self.view = view }
     }
 
-    func updateUIView(_ uiView: UIView, context _: Context) {
-        if controller.targetViews[id]?.view !== uiView {
-            controller.targetViews[id] = WeakUIViewBox(uiView)
+    private struct DisintegrationTargetAnchor: UIViewRepresentable {
+        let id: UUID
+        let controller: AssistantDisintegrationController
+
+        final class Coordinator {
+            var id: UUID
+            weak var controller: AssistantDisintegrationController?
+            init(id: UUID, controller: AssistantDisintegrationController) {
+                self.id = id
+                self.controller = controller
+            }
+        }
+
+        func makeCoordinator() -> Coordinator {
+            Coordinator(id: id, controller: controller)
+        }
+
+        func makeUIView(context _: Context) -> UIView {
+            let view = UIView()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+            controller.targetViews[id] = WeakUIViewBox(view)
+            return view
+        }
+
+        func updateUIView(_ uiView: UIView, context: Context) {
+            if context.coordinator.id != id {
+                if context.coordinator.controller?.targetViews[context.coordinator.id]?.view === uiView {
+                    context.coordinator.controller?.targetViews.removeValue(forKey: context.coordinator.id)
+                }
+                context.coordinator.id = id
+            }
+            context.coordinator.controller = controller
+            if controller.targetViews[id]?.view !== uiView {
+                controller.targetViews[id] = WeakUIViewBox(uiView)
+            }
+        }
+
+        static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+            if coordinator.controller?.targetViews[coordinator.id]?.view === uiView {
+                coordinator.controller?.targetViews.removeValue(forKey: coordinator.id)
+            }
         }
     }
-}
 
 #elseif os(macOS)
-final class WeakNSViewBox {
-    weak var view: NSView?
-    init(_ view: NSView) { self.view = view }
-}
+    final class WeakNSViewBox {
+        weak var view: NSView?
+        init(_ view: NSView) { self.view = view }
+    }
 
-private final class PassiveNSView: NSView {
-    override func hitTest(_: NSPoint) -> NSView? { nil }
-}
+    private final class PassiveNSView: NSView {
+        override func hitTest(_: NSPoint) -> NSView? { nil }
+    }
 
-private struct DisintegrationTargetAnchor: NSViewRepresentable {
+    private struct DisintegrationTargetAnchor: NSViewRepresentable {
+        let id: UUID
+        let controller: AssistantDisintegrationController
+
+        final class Coordinator {
+            var id: UUID
+            weak var controller: AssistantDisintegrationController?
+            init(id: UUID, controller: AssistantDisintegrationController) {
+                self.id = id
+                self.controller = controller
+            }
+        }
+
+        func makeCoordinator() -> Coordinator {
+            Coordinator(id: id, controller: controller)
+        }
+
+        func makeNSView(context _: Context) -> NSView {
+            let view = PassiveNSView()
+            controller.targetViews[id] = WeakNSViewBox(view)
+            return view
+        }
+
+        func updateNSView(_ nsView: NSView, context: Context) {
+            if context.coordinator.id != id {
+                if context.coordinator.controller?.targetViews[context.coordinator.id]?.view === nsView {
+                    context.coordinator.controller?.targetViews.removeValue(forKey: context.coordinator.id)
+                }
+                context.coordinator.id = id
+            }
+            context.coordinator.controller = controller
+            if controller.targetViews[id]?.view !== nsView {
+                controller.targetViews[id] = WeakNSViewBox(nsView)
+            }
+        }
+
+        static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+            if coordinator.controller?.targetViews[coordinator.id]?.view === nsView {
+                coordinator.controller?.targetViews.removeValue(forKey: coordinator.id)
+            }
+        }
+    }
+#endif
+
+private struct AssistantDisintegrationTargetModifier: ViewModifier {
     let id: UUID
     let controller: AssistantDisintegrationController
 
-    func makeNSView(context _: Context) -> NSView {
-        let view = PassiveNSView()
-        controller.targetViews[id] = WeakNSViewBox(view)
-        return view
-    }
-
-    func updateNSView(_ nsView: NSView, context _: Context) {
-        if controller.targetViews[id]?.view !== nsView {
-            controller.targetViews[id] = WeakNSViewBox(nsView)
-        }
+    func body(content: Content) -> some View {
+        let deleting = controller.isDeleting(id)
+        content
+            .background(DisintegrationTargetAnchor(id: id, controller: controller))
+            .opacity(deleting ? 0 : 1)
+            .allowsHitTesting(!deleting)
     }
 }
-#endif
 
 // MARK: - View Modifiers
 
@@ -407,10 +555,6 @@ public extension View {
         id: UUID,
         controller: AssistantDisintegrationController
     ) -> some View {
-        let deleting = controller.isDeleting(id)
-        return self
-            .background(DisintegrationTargetAnchor(id: id, controller: controller))
-            .opacity(deleting ? 0 : 1)
-            .allowsHitTesting(!deleting)
+        modifier(AssistantDisintegrationTargetModifier(id: id, controller: controller))
     }
 }

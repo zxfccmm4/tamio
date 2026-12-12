@@ -211,7 +211,7 @@ enum AgentTools {
             server.environment?.prepareMetrics(for: machines.map(\.id))
             var pairs: [(String, JSONValue)] = []
             for machine in machines {
-                pairs.append((machine.name, await server.environment?.metrics(for: machine.id) ?? .null))
+                await pairs.append((machine.name, server.environment?.metrics(for: machine.id) ?? .null))
             }
             return .object(Dictionary(pairs, uniquingKeysWith: { first, _ in first }))
 
@@ -291,7 +291,7 @@ enum AgentTools {
             let polled = try await AgentJobStore.shared.poll(
                 jobID: jobID,
                 offset: a["offset"]?.int ?? 0,
-                maxBytes: a["max_bytes"]?.int ?? 65_536,
+                maxBytes: a["max_bytes"]?.int ?? 65536,
                 waitSeconds: Double(a["wait_seconds"]?.int ?? 0)
             )
             return .from(polled)
@@ -354,7 +354,7 @@ enum AgentTools {
                 a["password"] != nil ? "a password (hidden)" : nil,
                 withoutCredentials ? "no password or key" : nil,
                 machine.proxyCommand.isEmpty ? nil : "proxy command \(machine.proxyCommand)",
-            ].compactMap { $0 }.joined(separator: "\n")
+            ].compactMap(\.self).joined(separator: "\n")
             try await server.requireApproval(AgentRequest(
                 client: client, tool: name,
                 title: existing == nil ? String(localized: "Add server \(machine.name)") : String(localized: "Change server \(existing!.name)"),
@@ -425,7 +425,7 @@ enum AgentTools {
             return .from(AgentIdentity(identity))
 
         case "remove_identity":
-            let identity = try self.identity(named: a["identity"]?.string ?? "")
+            let identity = try identity(named: a["identity"]?.string ?? "")
             let users = AgentIdentity(identity).usedBy
             let detail = users.isEmpty ? String(localized: "Not used by any server") : String(localized: "Used by \(users.joined(separator: ", "))")
             try await server.requireApproval(AgentRequest(client: client, tool: name, title: String(localized: "Remove SSH key \(identity.displayName)"),
@@ -438,7 +438,7 @@ enum AgentTools {
             return .from(store.snippetGroup.snippets.filter { query.isEmpty || $0.isQualifiedForSearch(text: query) }.map(AgentSnippet.init))
 
         case "add_snippet", "update_snippet":
-            var snippet = name == "update_snippet" ? try self.snippet(named: a["snippet"]?.string ?? "") : RDSnippet()
+            var snippet = name == "update_snippet" ? try snippet(named: a["snippet"]?.string ?? "") : RDSnippet()
             if let value = a["name"]?.string { snippet.name = value }
             if let value = a["code"]?.string { snippet.code = value }
             if let value = a["group"]?.string { snippet.group = value }
@@ -452,7 +452,7 @@ enum AgentTools {
             return .from(AgentSnippet(snippet))
 
         case "remove_snippet":
-            let snippet = try self.snippet(named: a["snippet"]?.string ?? "")
+            let snippet = try snippet(named: a["snippet"]?.string ?? "")
             try await server.requireApproval(AgentRequest(client: client, tool: name, title: String(localized: "Remove snippet \(snippet.name)"), detail: snippet.code, hosts: []))
             store.snippetGroup.delete(snippet.id)
             return ["removed": .string(snippet.name)]
@@ -488,7 +488,7 @@ enum AgentTools {
             forward.bindPort = bind
             forward.targetHost = orientation == .dynamicSocks5 ? "" : target
             forward.targetPort = orientation == .dynamicSocks5 ? 0 : targetPort
-            let detail: String = switch orientation {
+            let detail = switch orientation {
             case .listenLocal:
                 String(localized: "localhost:\(bind) → \(target):\(targetPort) (from the server)")
             case .listenRemote:
@@ -506,7 +506,7 @@ enum AgentTools {
             return .from(Self.forward(for: forward, server: server))
 
         case "start_port_forward", "stop_port_forward", "remove_port_forward":
-            let forward = try self.forward(named: a["forward"]?.string ?? "")
+            let forward = try forward(named: a["forward"]?.string ?? "")
             if let mid = forward.usingMachine {
                 let machine = store.machineGroup[mid]
                 if machine.isNotPlaceholder() {
@@ -514,11 +514,10 @@ enum AgentTools {
                 }
             }
             let host = forward.usingMachine.map { store.machineGroup[$0].name } ?? "?"
-            let title: String
-            switch name {
-            case "start_port_forward": title = String(localized: "Start port forward through \(host)")
-            case "stop_port_forward": title = String(localized: "Stop port forward through \(host)")
-            default: title = String(localized: "Remove port forward through \(host)")
+            let title = switch name {
+            case "start_port_forward": String(localized: "Start port forward through \(host)")
+            case "stop_port_forward": String(localized: "Stop port forward through \(host)")
+            default: String(localized: "Remove port forward through \(host)")
             }
             try await server.requireApproval(AgentRequest(client: client, tool: name, title: title,
                                                           detail: "\(forward.bindPort) → \(forward.targetHost):\(forward.targetPort)", hosts: [host]))
@@ -533,6 +532,7 @@ enum AgentTools {
             return .from(Self.forward(for: forward, server: server))
 
         case "get_activity":
+            await server.log.ensureLoaded()
             var entries = server.log.entries
             if let reference = a["host"]?.string, !reference.isEmpty {
                 let machine = try server.machine(named: reference)
@@ -547,7 +547,7 @@ enum AgentTools {
             }
             let commands = a["commands"]?.strings ?? []
             let detail = [a["details"]?.string, commands.isEmpty ? nil : commands.map { "$ " + $0 }.joined(separator: "\n")]
-                .compactMap { $0 }.joined(separator: "\n\n")
+                .compactMap(\.self).joined(separator: "\n\n")
             let entry = AgentActivity(
                 device: AgentActivityLog.deviceName, client: client, tool: "report",
                 hosts: machines.map(\.id.uuidString), hostNames: machines.map(\.name),
@@ -673,7 +673,7 @@ enum AgentTools {
                 a["open_interface_automatically"]?.bool.map { "open_interface_automatically = \($0)" },
                 a["show_hidden_files"]?.bool.map { "show_hidden_files = \($0)" },
                 a["redact_secrets"]?.bool.map { "redact_secrets = \($0)" },
-            ].compactMap { $0 }.joined(separator: "\n")
+            ].compactMap(\.self).joined(separator: "\n")
             guard !summary.isEmpty else {
                 throw AgentToolError("Provide at least one setting to update.")
             }

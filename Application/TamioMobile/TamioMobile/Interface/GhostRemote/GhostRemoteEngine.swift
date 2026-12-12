@@ -70,7 +70,7 @@ final class GhostRemoteBrowser: ObservableObject {
         isScanning = false
     }
 
-    nonisolated private static func parseResult(_ result: NWBrowser.Result) -> GhostDiscoveredHost? {
+    private nonisolated static func parseResult(_ result: NWBrowser.Result) -> GhostDiscoveredHost? {
         guard case let .service(serviceName, _, _, _) = result.endpoint else { return nil }
         var txt: [String: String] = [:]
         if case let .bonjour(record) = result.metadata {
@@ -216,31 +216,35 @@ final class GhostRemoteSession: ObservableObject, Identifiable {
         GhostRemoteSessionManager.shared.notifyStateChange()
     }
 
-    nonisolated private func send(_ data: Data) {
+    private nonisolated func send(_ data: Data) {
         Task { @MainActor [weak self] in
             self?.connection?.send(content: data, completion: .idempotent)
         }
     }
 
-    private func receiveLoop(_ conn: NWConnection) {
+    private nonisolated func receiveLoop(_ conn: NWConnection) {
+        let term = termInterface
         conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
-            Task { @MainActor in
-                guard let self else { return }
-                if let data, !data.isEmpty {
-                    let chunk = String(decoding: data, as: UTF8.self)
-                    self.termInterface.write(chunk)
-                }
-                if let error {
-                    self.state = .failed(error.localizedDescription)
-                    self.termInterface.write("\r\n" + String(localized: "[Ghost Remote] Closed: \(error.localizedDescription)") + "\r\n")
+            if let data, !data.isEmpty {
+                term.write(data)
+            }
+            if let error {
+                let message = error.localizedDescription
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    state = .failed(message)
+                    termInterface.write("\r\n" + String(localized: "[Ghost Remote] Closed: \(message)") + "\r\n")
                     GhostRemoteSessionManager.shared.notifyStateChange()
-                } else if isComplete {
-                    self.state = .closed
-                    self.termInterface.write("\r\n" + String(localized: "[Ghost Remote] Session ended by remote host.") + "\r\n")
-                    GhostRemoteSessionManager.shared.notifyStateChange()
-                } else {
-                    self.receiveLoop(conn)
                 }
+            } else if isComplete {
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    state = .closed
+                    termInterface.write("\r\n" + String(localized: "[Ghost Remote] Session ended by remote host.") + "\r\n")
+                    GhostRemoteSessionManager.shared.notifyStateChange()
+                }
+            } else {
+                self?.receiveLoop(conn)
             }
         }
     }

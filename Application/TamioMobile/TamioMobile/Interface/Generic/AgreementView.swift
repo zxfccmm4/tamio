@@ -213,11 +213,11 @@ struct AgreementView: View {
 
     // MARK: - Shared Card Chrome
 
-    private func agreementCard<Content: View>(
+    private func agreementCard(
         icon: String,
         tint: Color,
         title: LocalizedStringKey,
-        @ViewBuilder content: () -> Content
+        @ViewBuilder content: () -> some View
     ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
@@ -312,7 +312,7 @@ private struct ParsedEULA {
             .components(separatedBy: "\n")
             .reduce(into: [[String]]()) { groups, line in
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
-                if trimmed.count >= 8 && trimmed.allSatisfy({ $0 == "=" || $0 == "-" }) {
+                if trimmed.count >= 8, trimmed.allSatisfy({ $0 == "=" || $0 == "-" }) {
                     groups.append([])
                 } else {
                     if groups.isEmpty { groups.append([]) }

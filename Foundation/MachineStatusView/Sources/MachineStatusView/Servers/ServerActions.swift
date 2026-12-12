@@ -74,26 +74,26 @@ public enum ServerTool: CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .terminal: return String(localized: "Terminal")
-        case .files: return String(localized: "Files")
-        case .monitor: return String(localized: "Monitor")
+        case .terminal: String(localized: "Terminal")
+        case .files: String(localized: "Files")
+        case .monitor: String(localized: "Monitor")
         }
     }
 
     public var systemImage: String {
         switch self {
-        case .terminal: return "terminal"
-        case .files: return "folder"
-        case .monitor: return "gauge.with.dots.needle.33percent"
+        case .terminal: "terminal"
+        case .files: "folder"
+        case .monitor: "gauge.with.dots.needle.33percent"
         }
     }
 
     /// Tooltip: what the tool does, in a sentence.
     public var help: LocalizedStringKey {
         switch self {
-        case .terminal: return "Open an SSH terminal on this server"
-        case .files: return "Browse, upload and download files over SFTP"
-        case .monitor: return "Watch CPU, memory, disk and network usage"
+        case .terminal: "Open an SSH terminal on this server"
+        case .files: "Browse, upload and download files over SFTP"
+        case .monitor: "Watch CPU, memory, disk and network usage"
         }
     }
 

@@ -1,5 +1,5 @@
 //
-//  RDSnippet.swift
+//  RDSnippet+Group.swift
 //  Tamio
 //
 //  Created by Lakr Aream on 2022/2/10.
@@ -7,7 +7,7 @@
 
 import Foundation
 
-public struct RDSnippetGroup: Codable, Identifiable, Equatable, RDGroup {
+public struct RDSnippetGroup: Codable, Identifiable, Equatable, Sendable, RDGroup {
     public typealias AssociatedType = RDSnippet
 
     public var id = UUID()

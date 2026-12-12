@@ -11,7 +11,7 @@ import UIKit
 
 extension View {
     @ViewBuilder
-    func barGlass<S: InsettableShape>(in shape: S, interactive: Bool = true) -> some View {
+    func barGlass(in shape: some InsettableShape, interactive: Bool = true) -> some View {
         if #available(iOS 26.0, *) {
             glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
                 .geometryGroup()
@@ -23,7 +23,7 @@ extension View {
     }
 
     @ViewBuilder
-    func cardGlass<S: InsettableShape>(in shape: S) -> some View {
+    func cardGlass(in shape: some InsettableShape) -> some View {
         if #available(iOS 26.0, *) {
             clipShape(shape)
                 .glassEffect(.regular, in: shape)

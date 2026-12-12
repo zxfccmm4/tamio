@@ -18,10 +18,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 #if os(macOS)
-import AppKit
+    import AppKit
 #elseif canImport(UIKit)
-import PhotosUI
-import UIKit
+    import PhotosUI
+    import UIKit
 #endif
 
 private struct PendingPDFImport: Identifiable, Sendable {
@@ -57,18 +57,18 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
     @State private var showFileImporter = false
     @State private var isDropTargeted = false
     @State private var pendingPDFImport: PendingPDFImport?
-    @State private var isProcessingAttachment = false
+    @State private var activeAttachmentImports = 0
     @State private var speechController = AssistantSpeechController()
     @FocusState private var internalFocused: Bool
     #if os(macOS)
-    @State private var macEditorController = MacComposerEditorController()
-    @State private var macEditorFocused = false
-    @State private var macHasLiveText = false
+        @State private var macEditorController = MacComposerEditorController()
+        @State private var macEditorFocused = false
+        @State private var macHasLiveText = false
     #elseif os(iOS)
-    @State private var iosEditorController = IOSComposerEditorController()
-    @State private var iosEditorFocused = false
-    @State private var showPhotosPicker = false
-    @State private var selectedPhotoItems: [PhotosPickerItem] = []
+        @State private var iosEditorController = IOSComposerEditorController()
+        @State private var iosEditorFocused = false
+        @State private var showPhotosPicker = false
+        @State private var selectedPhotoItems: [PhotosPickerItem] = []
     #endif
 
     public init(
@@ -94,8 +94,8 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
         self.assistant = assistant
         self.session = session
         self.placeholder = placeholder ?? String(localized: "Ask anything…", bundle: .module)
-        self._text = text
-        self._attachments = attachments
+        _text = text
+        _attachments = attachments
         self.compact = compact
         self.focusBinding = focusBinding
         self.autoFocusOnAppear = autoFocusOnAppear
@@ -111,24 +111,28 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
         self.extraAttachActions = extraAttachActions
     }
 
-    private var trimmedText: String {
-        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var hasTextContent: Bool {
+        !text.allSatisfy(\.isWhitespace)
+    }
+
+    private var isProcessingAttachment: Bool {
+        activeAttachmentImports > 0
     }
 
     private var hasUnsupportedVisualInput: Bool {
-        assistant.hasUnsupportedVisualAttachments(attachments, for: session.conversationID)
+        !attachments.isEmpty && assistant.hasUnsupportedVisualAttachments(attachments, for: session.conversationID)
     }
 
     private var hasUnsupportedAudioInput: Bool {
-        assistant.hasUnsupportedAudioAttachments(attachments, for: session.conversationID)
+        !attachments.isEmpty && assistant.hasUnsupportedAudioAttachments(attachments, for: session.conversationID)
     }
 
-    private var canSend: Bool {
-        guard !hasUnsupportedVisualInput && !hasUnsupportedAudioInput else { return false }
+    private func computeCanSend(unsupportedVisual: Bool, unsupportedAudio: Bool) -> Bool {
+        guard !unsupportedVisual, !unsupportedAudio else { return false }
         #if os(macOS)
-        return assistant.isReadyToChat && !session.isStreaming && (!trimmedText.isEmpty || macHasLiveText || !attachments.isEmpty)
+            return assistant.isReadyToChat && !session.isStreaming && (hasTextContent || macHasLiveText || !attachments.isEmpty)
         #else
-        return assistant.isReadyToChat && !session.isStreaming && (!trimmedText.isEmpty || !attachments.isEmpty)
+            return assistant.isReadyToChat && !session.isStreaming && (hasTextContent || !attachments.isEmpty)
         #endif
     }
 
@@ -138,17 +142,17 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
 
     private var isFocused: Bool {
         #if os(macOS)
-        macEditorFocused || effectiveFocus.wrappedValue
+            macEditorFocused || effectiveFocus.wrappedValue
         #else
-        iosEditorFocused
+            iosEditorFocused
         #endif
     }
 
     private var showKeyboardDismissButton: Bool {
         #if os(iOS)
-        return iosEditorFocused
+            iosEditorFocused
         #else
-        return false
+            false
         #endif
     }
 
@@ -244,7 +248,11 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
     }
 
     private var editorContent: some View {
-        VStack(alignment: .leading, spacing: compact ? 6 : 8) {
+        let unsupportedVisual = hasUnsupportedVisualInput
+        let unsupportedAudio = hasUnsupportedAudioInput
+        let canSubmit = computeCanSend(unsupportedVisual: unsupportedVisual, unsupportedAudio: unsupportedAudio)
+
+        return VStack(alignment: .leading, spacing: compact ? 6 : 8) {
             if !attachments.isEmpty {
                 AttachmentsBarView(
                     attachments: attachments,
@@ -256,90 +264,90 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
             }
 
             #if os(macOS)
-            MacComposerTextView(
-                text: $text,
-                placeholder: placeholder,
-                compact: compact,
-                maxLines: compact ? 5 : 7,
-                accentColor: theme.accentColor,
-                conversationID: session.conversationID,
-                requestedFocus: effectiveFocus.wrappedValue,
-                sendBehavior: assistant.composerSendBehavior,
-                pasteLargeTextAsAttachment: assistant.pasteLargeTextAsAttachment,
-                largeTextPasteThreshold: assistant.largeTextPasteThreshold,
-                controller: macEditorController,
-                onFocusChanged: { focused in
-                    macEditorFocused = focused
-                    if effectiveFocus.wrappedValue != focused {
-                        effectiveFocus.wrappedValue = focused
-                    }
-                },
-                onHasLiveTextChanged: { hasLive in
-                    if macHasLiveText != hasLive {
-                        macHasLiveText = hasLive
-                    }
-                },
-                onPasteImageData: { rawData in
-                    importImageData(rawData, name: String(localized: "Pasted Image", bundle: .module))
-                },
-                onPasteFileURLs: { urls in
-                    loadAttachments(from: urls)
-                },
-                onPasteLargeText: { pasted in
-                    attachments.append(AssistantAttachment.makePastedTextAttachment(pasted))
-                },
-                onSubmit: submit
-            )
-            .focused(effectiveFocus)
-            .focusEffectDisabled()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .onChange(of: session.conversationID) { _, _ in
-                macHasLiveText = !trimmedText.isEmpty
-            }
-            .onChange(of: text) { _, next in
-                let hasTrimmed = !next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                if hasTrimmed {
-                    if !macHasLiveText { macHasLiveText = true }
-                } else if macHasLiveText && !macEditorController.hasLiveNonWhitespaceText {
-                    macHasLiveText = false
+                MacComposerTextView(
+                    text: $text,
+                    placeholder: placeholder,
+                    compact: compact,
+                    maxLines: compact ? 5 : 7,
+                    accentColor: theme.accentColor,
+                    conversationID: session.conversationID,
+                    requestedFocus: effectiveFocus.wrappedValue,
+                    sendBehavior: assistant.composerSendBehavior,
+                    pasteLargeTextAsAttachment: assistant.pasteLargeTextAsAttachment,
+                    largeTextPasteThreshold: assistant.largeTextPasteThreshold,
+                    controller: macEditorController,
+                    onFocusChanged: { focused in
+                        macEditorFocused = focused
+                        if effectiveFocus.wrappedValue != focused {
+                            effectiveFocus.wrappedValue = focused
+                        }
+                    },
+                    onHasLiveTextChanged: { hasLive in
+                        if macHasLiveText != hasLive {
+                            macHasLiveText = hasLive
+                        }
+                    },
+                    onPasteImageData: { rawData in
+                        importImageData(rawData, name: String(localized: "Pasted Image", bundle: .module))
+                    },
+                    onPasteFileURLs: { urls in
+                        loadAttachments(from: urls)
+                    },
+                    onPasteLargeText: { pasted in
+                        attachments.append(AssistantAttachment.makePastedTextAttachment(pasted))
+                    },
+                    onSubmit: submit
+                )
+                .focused(effectiveFocus)
+                .focusEffectDisabled()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onChange(of: session.conversationID) { _, _ in
+                    macHasLiveText = hasTextContent
                 }
-            }
-            .padding(.horizontal, compact ? 11 : 14)
-            .padding(.top, attachments.isEmpty ? (compact ? 10 : 12) : 4)
+                .onChange(of: text) { _, next in
+                    let hasTrimmed = !next.allSatisfy(\.isWhitespace)
+                    if hasTrimmed {
+                        if !macHasLiveText { macHasLiveText = true }
+                    } else if macHasLiveText, !macEditorController.hasLiveNonWhitespaceText {
+                        macHasLiveText = false
+                    }
+                }
+                .padding(.horizontal, compact ? 11 : 14)
+                .padding(.top, attachments.isEmpty ? (compact ? 10 : 12) : 4)
             #else
-            IOSComposerTextView(
-                text: $text,
-                placeholder: placeholder,
-                compact: compact,
-                hasAttachments: !attachments.isEmpty,
-                maxLines: compact ? 5 : 7,
-                accentColor: theme.accentColor,
-                focusRequestToken: focusRequestToken,
-                autoFocusOnAppear: autoFocusOnAppear,
-                pasteLargeTextAsAttachment: assistant.pasteLargeTextAsAttachment,
-                largeTextPasteThreshold: assistant.largeTextPasteThreshold,
-                controller: iosEditorController,
-                onFocusChanged: { focused in
-                    if iosEditorFocused != focused {
-                        iosEditorFocused = focused
-                    }
-                    let presentingComposerModal = showPhotosPicker || showFileImporter || pendingPDFImport != nil
-                    if focused || !presentingComposerModal {
-                        onFocusChanged?(focused)
-                    }
-                },
-                onPasteImageData: { rawData in
-                    importImageData(rawData, name: String(localized: "Pasted Image", bundle: .module))
-                },
-                onPasteLargeText: { pasted in
-                    attachments.append(AssistantAttachment.makePastedTextAttachment(pasted))
-                },
-                onSubmit: submit
-            )
-            .frame(maxWidth: .infinity, alignment: .leading)
+                IOSComposerTextView(
+                    text: $text,
+                    placeholder: placeholder,
+                    compact: compact,
+                    hasAttachments: !attachments.isEmpty,
+                    maxLines: compact ? 5 : 7,
+                    accentColor: theme.accentColor,
+                    focusRequestToken: focusRequestToken,
+                    autoFocusOnAppear: autoFocusOnAppear,
+                    pasteLargeTextAsAttachment: assistant.pasteLargeTextAsAttachment,
+                    largeTextPasteThreshold: assistant.largeTextPasteThreshold,
+                    controller: iosEditorController,
+                    onFocusChanged: { focused in
+                        if iosEditorFocused != focused {
+                            iosEditorFocused = focused
+                        }
+                        let presentingComposerModal = showPhotosPicker || showFileImporter || pendingPDFImport != nil
+                        if focused || !presentingComposerModal {
+                            onFocusChanged?(focused)
+                        }
+                    },
+                    onPasteImageData: { rawData in
+                        importImageData(rawData, name: String(localized: "Pasted Image", bundle: .module))
+                    },
+                    onPasteLargeText: { pasted in
+                        attachments.append(AssistantAttachment.makePastedTextAttachment(pasted))
+                    },
+                    onSubmit: submit
+                )
+                .frame(maxWidth: .infinity, alignment: .leading)
             #endif
 
-            if hasUnsupportedVisualInput {
+            if unsupportedVisual {
                 HStack(spacing: 6) {
                     Image(systemName: "eye.slash")
                         .font(.caption2.weight(.semibold))
@@ -354,7 +362,7 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            if hasUnsupportedAudioInput {
+            if unsupportedAudio {
                 HStack(spacing: 6) {
                     Image(systemName: "waveform.slash")
                         .font(.caption2.weight(.semibold))
@@ -381,28 +389,16 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
                 .transition(.opacity)
             }
 
-            if speechController.isRecording {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(Color.red)
-                        .frame(width: 7, height: 7)
-                    Text(speechController.liveTranscript.isEmpty
-                        ? String(localized: "Listening…", bundle: .module)
-                        : speechController.liveTranscript)
-                        .font(.caption)
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, compact ? 11 : 14)
-                .transition(.opacity)
-            }
+            ComposerVoiceTranscriptBanner(
+                speechController: speechController,
+                compact: compact
+            )
 
             QuickSettingBarView(
                 assistant: assistant,
                 conversationID: session.conversationID,
                 isStreaming: session.isStreaming,
-                canSend: canSend,
+                canSend: canSubmit,
                 compact: compact,
                 onAttachFiles: {
                     if let onCustomAttach {
@@ -413,9 +409,9 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
                 },
                 onPickPhotos: {
                     #if os(iOS)
-                    return { showPhotosPicker = true }
+                        { showPhotosPicker = true }
                     #else
-                    return nil
+                        nil
                     #endif
                 }(),
                 onOpenSkills: onOpenSkills,
@@ -423,8 +419,8 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
                 showDismissKeyboard: showKeyboardDismissButton,
                 onDismissKeyboard: {
                     #if os(iOS)
-                    iosEditorController.dismissKeyboard()
-                    iosEditorFocused = false
+                        iosEditorController.dismissKeyboard()
+                        iosEditorFocused = false
                     #endif
                     effectiveFocus.wrappedValue = false
                     onDismissKeyboard?()
@@ -455,7 +451,7 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
     }
 
     @ViewBuilder
-    private func cardContainer<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    private func cardContainer(@ViewBuilder content: () -> some View) -> some View {
         let radius: CGFloat = compact ? 14 : max(18, theme.composerCornerRadius)
         let hasApproval = session.approvalGate.pendingRequest != nil
         let approvalBorderColor: Color = {
@@ -470,77 +466,73 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
         }()
 
         #if os(iOS)
-        if #available(iOS 26.0, *) {
+            if #available(iOS 26.0, *) {
+                content()
+                    .background {
+                        Color.clear
+                            .glassEffect(.regular, in: .rect(cornerRadius: radius))
+                            .allowsHitTesting(false)
+                    }
+                    .overlay(
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .strokeBorder(approvalBorderColor, lineWidth: hasApproval ? 1.0 : 0.5)
+                            .allowsHitTesting(false)
+                    )
+            } else {
+                content()
+                    .background {
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .fill(theme.surfaceColor)
+                            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.2 : 0.05), radius: 10, y: 3)
+                    }
+                    .overlay(
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .strokeBorder(approvalBorderColor, lineWidth: hasApproval ? 1.0 : 0.5)
+                            .allowsHitTesting(false)
+                    )
+            }
+        #else
             content()
                 .background {
-                    Color.clear
-                        .glassEffect(.regular, in: .rect(cornerRadius: radius))
-                        .allowsHitTesting(false)
+                    AssistantCardBackground(radius: radius, forceSolid: hasApproval, showsShadow: false)
+                        .shadow(
+                            color: isFocused
+                                ? theme.accentColor.opacity(colorScheme == .dark ? 0.16 : 0.10)
+                                : Color.black.opacity(colorScheme == .dark ? 0.18 : 0.04),
+                            radius: isFocused ? 14 : 8,
+                            y: 2
+                        )
                 }
                 .overlay(
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(approvalBorderColor, lineWidth: hasApproval ? 1.0 : 0.5)
-                        .allowsHitTesting(false)
+                        .strokeBorder(
+                            hasApproval
+                                ? approvalBorderColor
+                                : (isDropTargeted
+                                    ? theme.accentColor
+                                    : (isFocused ? theme.accentColor.opacity(0.45) : Color.clear)),
+                            lineWidth: (hasApproval || isDropTargeted) ? 1.4 : (isFocused ? 1.0 : 0)
+                        )
                 )
-        } else {
-            content()
-                .background(
-                    theme.surfaceColor,
-                    in: RoundedRectangle(cornerRadius: radius, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(approvalBorderColor, lineWidth: hasApproval ? 1.0 : 0.5)
-                        .allowsHitTesting(false)
-                )
-                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.2 : 0.05), radius: 10, y: 3)
-        }
-        #else
-        content()
-            .background {
-                if hasApproval {
-                    AssistantCardBackground(radius: radius, forceSolid: true)
-                } else {
-                    AssistantCardBackground(radius: radius)
+                .overlay {
+                    if isDropTargeted {
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .fill(theme.accentColor.opacity(0.08))
+                            .overlay {
+                                Label(String(localized: "Drop files or images to attach", bundle: .module), systemImage: "paperclip.badge.ellipsis")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(theme.accentColor)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(.regularMaterial, in: Capsule())
+                            }
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                    }
                 }
-            }
-            .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(
-                        hasApproval
-                            ? approvalBorderColor
-                            : (isDropTargeted
-                                ? theme.accentColor
-                                : (isFocused ? theme.accentColor.opacity(0.45) : Color.clear)),
-                        lineWidth: (hasApproval || isDropTargeted) ? 1.4 : (isFocused ? 1.0 : 0)
-                    )
-            )
-            .overlay {
-                if isDropTargeted {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(theme.accentColor.opacity(0.08))
-                        .overlay {
-                            Label(String(localized: "Drop files or images to attach", bundle: .module), systemImage: "paperclip.badge.ellipsis")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(theme.accentColor)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(.regularMaterial, in: Capsule())
-                        }
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
-                }
-            }
-            .shadow(
-                color: isFocused
-                    ? theme.accentColor.opacity(colorScheme == .dark ? 0.16 : 0.10)
-                    : Color.black.opacity(colorScheme == .dark ? 0.18 : 0.04),
-                radius: isFocused ? 14 : 8,
-                y: 2
-            )
-            .scaleEffect(isDropTargeted ? 1.01 : 1.0)
-            .animation(.spring(response: 0.24, dampingFraction: 0.82), value: isFocused)
-            .animation(.spring(response: 0.24, dampingFraction: 0.8), value: isDropTargeted)
+                .scaleEffect(isDropTargeted ? 1.01 : 1.0)
+                .animation(.spring(response: 0.24, dampingFraction: 0.82), value: isFocused)
+                .animation(.spring(response: 0.24, dampingFraction: 0.8), value: isDropTargeted)
         #endif
     }
 
@@ -550,24 +542,24 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
             speechController.stop(commit: true)
         }
         #if os(macOS)
-        let rawText = macEditorController.commitAndReadText() ?? text
-        let messageText = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !messageText.isEmpty || !attachments.isEmpty else { return }
-        let attached = attachments
-        macEditorController.clearText()
-        macHasLiveText = false
-        text = ""
-        attachments = []
+            let rawText = macEditorController.commitAndReadText() ?? text
+            let messageText = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !messageText.isEmpty || !attachments.isEmpty else { return }
+            let attached = attachments
+            macEditorController.clearText()
+            macHasLiveText = false
+            text = ""
+            attachments = []
         #else
-        let rawText = iosEditorController.commitAndReadText() ?? text
-        let messageText = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !messageText.isEmpty || !attachments.isEmpty else { return }
-        let attached = attachments
-        iosEditorController.clearText()
-        iosEditorController.dismissKeyboard()
-        iosEditorFocused = false
-        text = ""
-        attachments = []
+            let rawText = iosEditorController.commitAndReadText() ?? text
+            let messageText = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !messageText.isEmpty || !attachments.isEmpty else { return }
+            let attached = attachments
+            iosEditorController.clearText()
+            iosEditorController.dismissKeyboard()
+            iosEditorFocused = false
+            text = ""
+            attachments = []
         #endif
         AssistantHaptics.play(.impact, strength: assistant.hapticStrength)
         if let onSend {
@@ -578,22 +570,25 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
     }
 
     private func loadAttachments(from urls: [URL]) {
+        guard !urls.isEmpty else { return }
         let targetConversationID = session.conversationID
-        var standardURLs: [URL] = []
-        for url in urls {
-            if url.pathExtension.lowercased() == "pdf",
-               let pageCount = AssistantAttachmentBuilder.pdfPageCount(at: url),
-               pageCount > 0,
-               pendingPDFImport == nil
-            {
-                pendingPDFImport = PendingPDFImport(url: url, pageCount: pageCount, conversationID: targetConversationID)
-            } else {
-                standardURLs.append(url)
-            }
-        }
-        guard !standardURLs.isEmpty else { return }
-        isProcessingAttachment = true
+        let alreadyHasPendingPDF = pendingPDFImport != nil
+        activeAttachmentImports += 1
         Task.detached(priority: .userInitiated) {
+            var discoveredPDF: PendingPDFImport?
+            var standardURLs: [URL] = []
+            for url in urls {
+                if url.pathExtension.lowercased() == "pdf",
+                   !alreadyHasPendingPDF,
+                   discoveredPDF == nil,
+                   let pageCount = AssistantAttachmentBuilder.pdfPageCount(at: url),
+                   pageCount > 0
+                {
+                    discoveredPDF = PendingPDFImport(url: url, pageCount: pageCount, conversationID: targetConversationID)
+                } else {
+                    standardURLs.append(url)
+                }
+            }
             var built: [AssistantAttachment] = []
             for url in standardURLs {
                 if let attachment = AssistantAttachmentBuilder.load(from: url) {
@@ -601,20 +596,25 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
                 }
             }
             await MainActor.run {
-                isProcessingAttachment = false
+                activeAttachmentImports = max(0, activeAttachmentImports - 1)
                 guard session.conversationID == targetConversationID else { return }
-                attachments.append(contentsOf: built)
+                if let discoveredPDF, pendingPDFImport == nil {
+                    pendingPDFImport = discoveredPDF
+                }
+                if !built.isEmpty {
+                    attachments.append(contentsOf: built)
+                }
             }
         }
     }
 
     private func importImageData(_ rawData: Data, name: String) {
         let targetConversationID = session.conversationID
-        isProcessingAttachment = true
+        activeAttachmentImports += 1
         Task.detached(priority: .userInitiated) {
             let built = AssistantAttachmentBuilder.buildImageAttachment(from: rawData, name: name)
             await MainActor.run {
-                isProcessingAttachment = false
+                activeAttachmentImports = max(0, activeAttachmentImports - 1)
                 guard let built, session.conversationID == targetConversationID else { return }
                 attachments.append(built)
             }
@@ -625,10 +625,10 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
         pendingPDFImport = nil
         let pdfURL = pdf.url
         let targetConversationID = pdf.conversationID
-        isProcessingAttachment = true
+        activeAttachmentImports += 1
         Task {
             let built = await AssistantAttachmentBuilder.buildPDFTextAttachmentAsync(from: pdfURL)
-            isProcessingAttachment = false
+            activeAttachmentImports = max(0, activeAttachmentImports - 1)
             guard let built, session.conversationID == targetConversationID else { return }
             attachments.append(built)
         }
@@ -638,40 +638,40 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
         pendingPDFImport = nil
         let pdfURL = pdf.url
         let targetConversationID = pdf.conversationID
-        isProcessingAttachment = true
+        activeAttachmentImports += 1
         Task {
             let built = await AssistantAttachmentBuilder.renderPDFPagesAsImageAttachmentsAsync(from: pdfURL, maxPages: 16)
-            isProcessingAttachment = false
+            activeAttachmentImports = max(0, activeAttachmentImports - 1)
             guard !built.isEmpty, session.conversationID == targetConversationID else { return }
             attachments.append(contentsOf: built)
         }
     }
 
     #if os(iOS)
-    private func loadPhotosPickerItems(_ items: [PhotosPickerItem]) {
-        let targetConversationID = session.conversationID
-        let fallbackName = String(localized: "Photo", bundle: .module)
-        isProcessingAttachment = true
-        Task {
-            var built: [AssistantAttachment] = []
-            for (idx, item) in items.enumerated() {
-                if let rawData = try? await item.loadTransferable(type: Data.self) {
-                    let name = items.count > 1 ? "\(fallbackName) \(idx + 1)" : fallbackName
-                    let att = await Task.detached(priority: .userInitiated) {
-                        AssistantAttachmentBuilder.buildImageAttachment(from: rawData, name: name)
-                    }.value
-                    if let att {
-                        built.append(att)
+        private func loadPhotosPickerItems(_ items: [PhotosPickerItem]) {
+            let targetConversationID = session.conversationID
+            let fallbackName = String(localized: "Photo", bundle: .module)
+            activeAttachmentImports += 1
+            Task {
+                var built: [AssistantAttachment] = []
+                for (idx, item) in items.enumerated() {
+                    if let rawData = try? await item.loadTransferable(type: Data.self) {
+                        let name = items.count > 1 ? "\(fallbackName) \(idx + 1)" : fallbackName
+                        let att = await Task.detached(priority: .userInitiated) {
+                            AssistantAttachmentBuilder.buildImageAttachment(from: rawData, name: name)
+                        }.value
+                        if let att {
+                            built.append(att)
+                        }
                     }
                 }
-            }
-            await MainActor.run {
-                isProcessingAttachment = false
-                guard session.conversationID == targetConversationID else { return }
-                attachments.append(contentsOf: built)
+                await MainActor.run {
+                    activeAttachmentImports = max(0, activeAttachmentImports - 1)
+                    guard session.conversationID == targetConversationID else { return }
+                    attachments.append(contentsOf: built)
+                }
             }
         }
-    }
     #endif
 
     private func handleDrop(providers: [NSItemProvider]) -> Bool {
@@ -711,6 +711,32 @@ public struct UnifiedComposerView<LeadingSettings: View, ExtraAttachActions: Vie
 
 public typealias AssistantAttachmentLoader = AssistantAttachmentBuilder
 
+/// Isolates high-frequency `speechController.liveTranscript` observation so live
+/// dictation updates never re-evaluate the entire composer editor or settings bar.
+private struct ComposerVoiceTranscriptBanner: View {
+    let speechController: AssistantSpeechController
+    let compact: Bool
+
+    var body: some View {
+        if speechController.isRecording {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(Color.red)
+                    .frame(width: 7, height: 7)
+                Text(speechController.liveTranscript.isEmpty
+                    ? String(localized: "Listening…", bundle: .module)
+                    : speechController.liveTranscript)
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, compact ? 11 : 14)
+            .transition(.opacity)
+        }
+    }
+}
+
 public nonisolated enum AssistantAttachmentBuilder {
     public static func load(from url: URL) -> AssistantAttachment? {
         let scoped = url.startAccessingSecurityScopedResource()
@@ -743,7 +769,7 @@ public nonisolated enum AssistantAttachmentBuilder {
         let maxTextBytes = 256_000
         let clipped = data.count > maxTextBytes ? data.prefix(maxTextBytes) : Data(data)
         let text = String(decoding: clipped, as: UTF8.self)
-        let lines = text.components(separatedBy: .newlines).count
+        let lines = Self.lineCount(in: text)
         let subtitle = data.count > maxTextBytes
             ? String(localized: "\(lines)+ lines (clipped)", bundle: .module)
             : String(localized: "\(lines) lines", bundle: .module)
@@ -755,9 +781,27 @@ public nonisolated enum AssistantAttachmentBuilder {
         )
     }
 
+    private static func lineCount(in text: String) -> Int {
+        var lines = 1
+        var previousWasCR = false
+        for byte in text.utf8 {
+            if byte == 0x0D {
+                lines += 1
+                previousWasCR = true
+            } else if byte == 0x0A {
+                if !previousWasCR {
+                    lines += 1
+                }
+                previousWasCR = false
+            } else {
+                previousWasCR = false
+            }
+        }
+        return lines
+    }
+
     public static func buildImageAttachment(from rawData: Data, name: String) -> AssistantAttachment? {
-        guard let processed = AssistantImageProcessor.process(data: rawData) else { return nil }
-        let preview = AssistantImageProcessor.previewData(for: processed.data)
+        guard let (processed, preview) = AssistantImageProcessor.processWithPreview(data: rawData) else { return nil }
         let sizeText = ByteCountFormatter.string(fromByteCount: Int64(processed.data.count), countStyle: .file)
         let dimensions = "\(Int(processed.pixelSize.width))×\(Int(processed.pixelSize.height))"
         return AssistantAttachment(
@@ -800,49 +844,53 @@ public nonisolated enum AssistantAttachmentBuilder {
 
         let count = min(doc.pageCount, max(1, maxPages))
         let baseName = url.deletingPathExtension().lastPathComponent
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let whiteColor = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
         var results: [AssistantAttachment] = []
+        results.reserveCapacity(count)
 
         for pageIndex in 0 ..< count {
-            guard let page = doc.page(at: pageIndex) else { continue }
-            let bounds = page.bounds(for: .mediaBox)
-            let longest = max(bounds.width, bounds.height)
-            guard longest > 0 else { continue }
-            let scale = min(2.0, CGFloat(AssistantImageProcessor.maxPixelSize) / longest)
-            let width = max(1, Int((bounds.width * scale).rounded()))
-            let height = max(1, Int((bounds.height * scale).rounded()))
+            autoreleasepool {
+                guard let page = doc.page(at: pageIndex) else { return }
+                let bounds = page.bounds(for: .mediaBox)
+                let longest = max(bounds.width, bounds.height)
+                guard longest > 0 else { return }
+                let scale = min(2.0, CGFloat(AssistantImageProcessor.maxPixelSize) / longest)
+                let width = max(1, Int((bounds.width * scale).rounded()))
+                let height = max(1, Int((bounds.height * scale).rounded()))
 
-            let colorSpace = CGColorSpaceCreateDeviceRGB()
-            guard let ctx = CGContext(
-                data: nil,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: width * 4,
-                space: colorSpace,
-                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
-            ) else { continue }
+                guard let ctx = CGContext(
+                    data: nil,
+                    width: width,
+                    height: height,
+                    bitsPerComponent: 8,
+                    bytesPerRow: width * 4,
+                    space: colorSpace,
+                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+                ) else { return }
 
-            ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
-            ctx.scaleBy(x: scale, y: scale)
-            ctx.translateBy(x: -bounds.minX, y: -bounds.minY)
-            page.draw(with: .mediaBox, to: ctx)
+                ctx.setFillColor(whiteColor)
+                ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                ctx.scaleBy(x: scale, y: scale)
+                ctx.translateBy(x: -bounds.minX, y: -bounds.minY)
+                page.draw(with: .mediaBox, to: ctx)
 
-            guard let cgImage = ctx.makeImage(),
-                  let processed = AssistantImageProcessor.process(cgImage: cgImage)
-            else { continue }
-            let preview = AssistantImageProcessor.previewData(for: processed.data)
-            let sizeText = ByteCountFormatter.string(fromByteCount: Int64(processed.data.count), countStyle: .file)
-            results.append(
-                AssistantAttachment(
-                    kind: .image,
-                    name: "\(baseName) p.\(pageIndex + 1).\(processed.fileExtension)",
-                    imageData: processed.data,
-                    previewImageData: preview,
-                    mimeType: processed.mimeType,
-                    subtitle: sizeText
+                guard let cgImage = ctx.makeImage(),
+                      let processed = AssistantImageProcessor.process(cgImage: cgImage)
+                else { return }
+                let preview = AssistantImageProcessor.previewData(for: cgImage)
+                let sizeText = ByteCountFormatter.string(fromByteCount: Int64(processed.data.count), countStyle: .file)
+                results.append(
+                    AssistantAttachment(
+                        kind: .image,
+                        name: "\(baseName) p.\(pageIndex + 1).\(processed.fileExtension)",
+                        imageData: processed.data,
+                        previewImageData: preview,
+                        mimeType: processed.mimeType,
+                        subtitle: sizeText
+                    )
                 )
-            )
+            }
         }
         return results
     }

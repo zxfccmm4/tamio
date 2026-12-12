@@ -1,5 +1,5 @@
-import XCTest
 @testable import TamioEditor
+import XCTest
 
 final class EditorLanguageTests: XCTestCase {
     func testLanguageFromNameExtensionAndShebang() {

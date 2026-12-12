@@ -14,9 +14,9 @@ import AssistantKit
 import SwiftUI
 
 #if os(iOS)
-import UIKit
+    import UIKit
 #elseif os(macOS)
-import AppKit
+    import AppKit
 #endif
 
 // MARK: - SwiftUI Environment Key
@@ -68,105 +68,111 @@ public enum AssistantHaptics {
         guard level.isEnabled else { return }
 
         #if os(iOS)
-        playIOS(event, level: level)
+            playIOS(event, level: level)
         #elseif os(macOS)
-        playMacOS(event)
+            playMacOS(event)
         #endif
     }
 
     #if os(iOS)
-    private static func playIOS(_ event: Event, level: AssistantHapticStrength) {
-        switch level {
-        case .off:
-            return
+        private static let selectionGenerator = UISelectionFeedbackGenerator()
+        private static let notificationGenerator = UINotificationFeedbackGenerator()
+        private static var impactGenerators: [UIImpactFeedbackGenerator.FeedbackStyle: UIImpactFeedbackGenerator] = [:]
 
-        case .light:
-            switch event {
-            case .selection:
-                triggerImpact(style: .light, intensity: 0.42)
-            case .lightTap:
-                triggerImpact(style: .soft, intensity: 0.50)
-            case .impact:
-                triggerImpact(style: .light, intensity: 0.62)
-            case .disintegrate:
-                triggerImpact(style: .soft, intensity: 0.55)
-            case .success:
-                triggerImpact(style: .light, intensity: 0.58)
-            case .warning:
-                triggerImpact(style: .soft, intensity: 0.72)
-            case .error:
-                triggerNotification(.error)
-            case .preview:
-                triggerImpact(style: .light, intensity: 0.52)
-            }
+        private static func playIOS(_ event: Event, level: AssistantHapticStrength) {
+            switch level {
+            case .off:
+                return
 
-        case .medium:
-            switch event {
-            case .selection:
-                let generator = UISelectionFeedbackGenerator()
-                generator.prepare()
-                generator.selectionChanged()
-            case .lightTap:
-                triggerImpact(style: .light, intensity: 0.78)
-            case .impact:
-                triggerImpact(style: .medium, intensity: 0.80)
-            case .disintegrate:
-                triggerImpact(style: .soft, intensity: 0.85)
-            case .success:
-                triggerNotification(.success)
-            case .warning:
-                triggerNotification(.warning)
-            case .error:
-                triggerNotification(.error)
-            case .preview:
-                triggerImpact(style: .medium, intensity: 0.82)
-            }
+            case .light:
+                switch event {
+                case .selection:
+                    triggerImpact(style: .light, intensity: 0.42)
+                case .lightTap:
+                    triggerImpact(style: .soft, intensity: 0.50)
+                case .impact:
+                    triggerImpact(style: .light, intensity: 0.62)
+                case .disintegrate:
+                    triggerImpact(style: .soft, intensity: 0.55)
+                case .success:
+                    triggerImpact(style: .light, intensity: 0.58)
+                case .warning:
+                    triggerImpact(style: .soft, intensity: 0.72)
+                case .error:
+                    triggerNotification(.error)
+                case .preview:
+                    triggerImpact(style: .light, intensity: 0.52)
+                }
 
-        case .strong:
-            switch event {
-            case .selection:
-                triggerImpact(style: .rigid, intensity: 0.65)
-            case .lightTap:
-                triggerImpact(style: .medium, intensity: 0.95)
-            case .impact:
-                triggerImpact(style: .heavy, intensity: 1.0)
-            case .disintegrate:
-                triggerImpact(style: .rigid, intensity: 1.0)
-            case .success:
-                triggerNotification(.success)
-            case .warning:
-                triggerNotification(.warning)
-            case .error:
-                triggerNotification(.error)
-            case .preview:
-                triggerImpact(style: .heavy, intensity: 1.0)
+            case .medium:
+                switch event {
+                case .selection:
+                    selectionGenerator.selectionChanged()
+                case .lightTap:
+                    triggerImpact(style: .light, intensity: 0.78)
+                case .impact:
+                    triggerImpact(style: .medium, intensity: 0.80)
+                case .disintegrate:
+                    triggerImpact(style: .soft, intensity: 0.85)
+                case .success:
+                    triggerNotification(.success)
+                case .warning:
+                    triggerNotification(.warning)
+                case .error:
+                    triggerNotification(.error)
+                case .preview:
+                    triggerImpact(style: .medium, intensity: 0.82)
+                }
+
+            case .strong:
+                switch event {
+                case .selection:
+                    triggerImpact(style: .rigid, intensity: 0.65)
+                case .lightTap:
+                    triggerImpact(style: .medium, intensity: 0.95)
+                case .impact:
+                    triggerImpact(style: .heavy, intensity: 1.0)
+                case .disintegrate:
+                    triggerImpact(style: .rigid, intensity: 1.0)
+                case .success:
+                    triggerNotification(.success)
+                case .warning:
+                    triggerNotification(.warning)
+                case .error:
+                    triggerNotification(.error)
+                case .preview:
+                    triggerImpact(style: .heavy, intensity: 1.0)
+                }
             }
         }
-    }
 
-    private static func triggerImpact(style: UIImpactFeedbackGenerator.FeedbackStyle, intensity: CGFloat) {
-        let generator = UIImpactFeedbackGenerator(style: style)
-        generator.prepare()
-        generator.impactOccurred(intensity: intensity)
-    }
+        private static func triggerImpact(style: UIImpactFeedbackGenerator.FeedbackStyle, intensity: CGFloat) {
+            let generator: UIImpactFeedbackGenerator
+            if let cached = impactGenerators[style] {
+                generator = cached
+            } else {
+                let created = UIImpactFeedbackGenerator(style: style)
+                impactGenerators[style] = created
+                generator = created
+            }
+            generator.impactOccurred(intensity: intensity)
+        }
 
-    private static func triggerNotification(_ type: UINotificationFeedbackGenerator.FeedbackType) {
-        let generator = UINotificationFeedbackGenerator()
-        generator.prepare()
-        generator.notificationOccurred(type)
-    }
+        private static func triggerNotification(_ type: UINotificationFeedbackGenerator.FeedbackType) {
+            notificationGenerator.notificationOccurred(type)
+        }
     #elseif os(macOS)
-    private static func playMacOS(_ event: Event) {
-        let pattern: NSHapticFeedbackManager.FeedbackPattern = switch event {
-        case .selection, .lightTap:
-            .alignment
-        case .impact, .disintegrate, .preview:
-            .levelChange
-        case .success, .warning, .error:
-            .generic
+        private static func playMacOS(_ event: Event) {
+            let pattern: NSHapticFeedbackManager.FeedbackPattern = switch event {
+            case .selection, .lightTap:
+                .alignment
+            case .impact, .disintegrate, .preview:
+                .levelChange
+            case .success, .warning, .error:
+                .generic
+            }
+            NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .default)
         }
-        NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .default)
-    }
     #endif
 }
 

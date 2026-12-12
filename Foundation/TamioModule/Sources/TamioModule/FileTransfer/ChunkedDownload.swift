@@ -44,13 +44,12 @@ public struct ChunkedDownloadPlan: Equatable, Sendable {
                 chunks: [Chunk(index: 0, offset: 0, length: fileSize)]
             )
         }
-        let chunkSize: Int64
-        if fileSize < 16 * 1024 * 1024 {
-            chunkSize = 1 * 1024 * 1024
+        let chunkSize: Int64 = if fileSize < 16 * 1024 * 1024 {
+            1 * 1024 * 1024
         } else if fileSize < 128 * 1024 * 1024 {
-            chunkSize = 2 * 1024 * 1024
+            2 * 1024 * 1024
         } else {
-            chunkSize = 4 * 1024 * 1024
+            4 * 1024 * 1024
         }
         var chunks: [Chunk] = []
         var offset: Int64 = 0
@@ -107,11 +106,8 @@ public struct PartialDownloadManifest: Codable, Equatable, Sendable {
         guard fm.fileExists(atPath: partPath),
               fm.fileExists(atPath: manifestPath),
               let data = try? Data(contentsOf: URL(fileURLWithPath: manifestPath)),
-              var manifest = try? JSONDecoder().decode(PartialDownloadManifest.self, from: data)
-        else {
-            return nil
-        }
-        guard manifest.remotePath == remotePath,
+              var manifest = try? JSONDecoder().decode(PartialDownloadManifest.self, from: data),
+              manifest.remotePath == remotePath,
               manifest.totalBytes == totalBytes,
               manifest.chunkSize == chunkSize,
               chunkSize > 0

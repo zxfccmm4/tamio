@@ -1,8 +1,8 @@
 import Foundation
-import TamioDesign
 import SwiftUI
+import TamioDesign
 
-struct ConfigDuration {
+enum ConfigDuration {
     static let units = ["ns", "us", "ms", "s", "m", "h", "d", "y"]
     static let names = ["ns": "nanosecond", "us": "microsecond", "ms": "millisecond", "s": "second", "m": "minute", "h": "hour", "d": "day", "y": "year"]
     static func unitName(_ unit: String, count: Int = 1, bundle: Bundle = .module) -> String {
@@ -30,6 +30,7 @@ struct ConfigDuration {
         }
         return result
     }
+
     static func humanize(_ segments: [(Int, String)], bundle: Bundle = .module) -> String {
         segments.map { count, unit in
             let name = unitName(unit, count: count, bundle: bundle)
@@ -38,6 +39,7 @@ struct ConfigDuration {
         }.joined(separator: ConfigLayout.tr("duration.separator", default: ", ", bundle: bundle))
     }
 }
+
 struct ConfigDurationInput: View {
     @Binding var value: String
     let allowEmpty: Bool

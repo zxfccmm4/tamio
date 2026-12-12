@@ -1,5 +1,5 @@
 //
-//  InterfaceBridge.swift
+//  UIBridge.swift
 //  Tamio
 //
 //  Created by Lakr Aream on 2022/2/9.
