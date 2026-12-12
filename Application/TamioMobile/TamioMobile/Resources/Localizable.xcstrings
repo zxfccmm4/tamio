@@ -93040,6 +93040,278 @@
           }
         }
       }
+    },
+    "Faster SSH Shells, Chunked SFTP & Port Forwarding" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faster SSH Shells, Chunked SFTP & Port Forwarding"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "より高速な SSH シェル、チャンク SFTP、ポートフォワーディング"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "더 빠른 SSH 셸, 청크 SFTP 및 포트 포워딩"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更快的 SSH 终端、分块 SFTP 与端口转发"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更快的 SSH 終端機、分塊 SFTP 與連接埠轉發"
+          }
+        }
+      }
+    },
+    "Replaced remaining busy-polling in NSRemoteShell with poll()-driven I/O, switched port forwards and SOCKS5 proxies to non-blocking write queues, moved terminal output to an O(1) ring buffer, added persistent-handle chunked SFTP downloads while skipping duplicate lstat round trips, and hardened transport teardown on fatal errors." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replaced remaining busy-polling in NSRemoteShell with poll()-driven I/O, switched port forwards and SOCKS5 proxies to non-blocking write queues, moved terminal output to an O(1) ring buffer, added persistent-handle chunked SFTP downloads while skipping duplicate lstat round trips, and hardened transport teardown on fatal errors."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NSRemoteShell の残存ビジーポーリングを poll() 駆動 I/O へ置換し、ポートフォワードと SOCKS5 プロキシにノンブロッキング書き込みキューを導入、端末出力を O(1) リングバッファへ移行し、重複する lstat 往復を省いた永続ハンドル・チャンク SFTP ダウンロードと致命的エラー時の確実な切断処理を追加しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NSRemoteShell의 남은 바쁜 대기를 poll() 기반 I/O로 대체하고 포트 포워딩 및 SOCKS5 프록시에 논블로킹 쓰기 큐를 도입했으며, 터미널 출력을 O(1) 링 버퍼로 옮기고 중복 lstat 왕복을 줄인 영구 핸들 청크 SFTP 다운로드와 치명적 오류 시 즉시 연결 정리 기능을 강화했습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 NSRemoteShell 中全面以 poll() 替代残留忙轮询，为本地/远程/SOCKS5 端口转发引入非阻塞写队列，终端输出改用离主线程 O(1) 环形缓冲，SFTP 下载采用持久句柄分块传输并消除重复 lstat 往返，同时强化致命传输错误的即时断连清理。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 NSRemoteShell 中全面以 poll() 取代殘留忙輪詢，為本機／遠端／SOCKS5 連接埠轉發導入非阻塞寫入佇列，終端機輸出改用離主執行緒 O(1) 環形緩衝區，SFTP 下載採用持久控制代碼分塊傳輸並消除重複 lstat 往返，同時強化致命傳輸錯誤的即時斷線清理。"
+          }
+        }
+      }
+    },
+    "Pooled MCP Commands, Lighter Telemetry & Faster Startup" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pooled MCP Commands, Lighter Telemetry & Faster Startup"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP コネクションプール、軽量テレメトリ、起動高速化"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP 연결 풀, 경량 텔레메트리 및 더 빠른 앱 시작"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP 连接池、轻量状态采集与更快冷启动"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP 連線池、輕量狀態採集與更快冷啟動"
+          }
+        }
+      }
+    },
+    "Added a bounded LRU SSH connection pool for repeated MCP agent commands, switched NVIDIA GPU probes to compact CSV with skip caching, deferred startup background work past the first frame, moved store persistence to binary plists with O(1) lookups and debounced iCloud sync, and serialized MCP socket writes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added a bounded LRU SSH connection pool for repeated MCP agent commands, switched NVIDIA GPU probes to compact CSV with skip caching, deferred startup background work past the first frame, moved store persistence to binary plists with O(1) lookups and debounced iCloud sync, and serialized MCP socket writes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繰り返しの MCP エージェントコマンド向けに有界 LRU SSH コネクションプールを追加し、NVIDIA GPU 取得を軽量 CSV とスキップキャッシュへ刷新、起動時のバックグラウンド処理を初回フレーム後に遅延し、バイナリ plist と O(1) 検索・デバウンス済み iCloud 同期および直列化 MCP ソケット書き込みを実装しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "반복 MCP 에이전트 명령을 위한 제한된 LRU SSH 연결 풀을 추가하고 NVIDIA GPU 조회를 간결한 CSV 및 스킵 캐시로 전환했으며, 시작 백그라운드 작업을 첫 프레임 이후로 지연하고 바이너리 plist·O(1) 조회·디바운스된 iCloud 동기화 및 직렬화된 MCP 소켓 쓰기를 적용했습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为高频 MCP Agent 命令新增按主机/跳板机/凭据隔离的有界 LRU SSH 连接池，将 NVIDIA GPU 探测改为紧凑 CSV 查询与无卡主机跳过缓存，把后台同步与监控延迟至首帧之后，改用二进制 plist 与 O(1) 索引加快本地存储并去抖 iCloud 同步，同时串行化 MCP Socket 写入。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為高頻 MCP Agent 指令新增依主機／跳板機／憑證隔離的有界 LRU SSH 連線池，將 NVIDIA GPU 探測改為精簡 CSV 查詢與無卡主機跳過快取，把背景同步與監控延後至首幀之後，改用二進位 plist 與 O(1) 索引加快本機儲存並去抖 iCloud 同步，同時序列化 MCP Socket 寫入。"
+          }
+        }
+      }
+    },
+    "AssistantKit v0.3.3: Faster Streaming, Metal FX & Export" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AssistantKit v0.3.3: Faster Streaming, Metal FX & Export"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AssistantKit v0.3.3：高速ストリーミング、Metal FX、画像書き出し"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AssistantKit v0.3.3: 빠른 스트리밍, Metal FX 및 내보내기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AssistantKit v0.3.3：流式加速、Metal 动效与长图导出优化"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AssistantKit v0.3.3：串流加速、Metal 動效與長圖匯出最佳化"
+          }
+        }
+      }
+    },
+    "Upgraded AssistantKit to v0.3.3 with O(1) streaming cursor slicing, 4-worker full-text search, inline Markdown decoration caching, isolated transcript redraws, async off-main-thread Metal dust pipeline warm-up with batched disintegration, async PNG/Markdown export, and progressive context-shrinking and MCP handshake fixes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upgraded AssistantKit to v0.3.3 with O(1) streaming cursor slicing, 4-worker full-text search, inline Markdown decoration caching, isolated transcript redraws, async off-main-thread Metal dust pipeline warm-up with batched disintegration, async PNG/Markdown export, and progressive context-shrinking and MCP handshake fixes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AssistantKit を v0.3.3 へ更新し、O(1) ストリーミングカーソル分割、4 ワーカー全文検索、インライン Markdown 装飾キャッシュ、描画境界の分離、非同期 Metal ダストパイプライン事前コンパイルと一括ディシンテグレーション、非同期 PNG/Markdown 書き出し、段階的コンテキスト圧縮・MCP ハンドシェイク修正を取り込みました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AssistantKit을 v0.3.3으로 업그레이드하여 O(1) 스트리밍 커서 슬라이싱, 4-워커 전문 검색, 인라인 Markdown 데코레이션 캐시, 트랜스크립트 리드로우 격리, 비동기 Metal 먼지 파이프라인 예열 및 일괄 분해 패스, 비동기 PNG/Markdown 내보내기, 단계적 컨텍스트 축소·MCP 핸드셰이크 수정 사항을 반영했습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "升级 AssistantKit 至 v0.3.3，引入 O(1) 流式光标切片、4 线程并发全文搜索、Markdown 行内装饰缓存与细粒度视图刷新隔离、离主线程异步预热与单通道合批 Metal 流体消散、异步 PNG/Markdown 导出，以及多级上下文压缩与 MCP 握手修复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "升級 AssistantKit 至 v0.3.3，導入 O(1) 串流游標切片、4 執行緒併發全文搜尋、Markdown 行內裝飾快取與細粒度檢視刷新隔離、離主執行緒非同步預熱與單通道合批 Metal 流體消散、非同步 PNG／Markdown 匯出，以及多級上下文壓縮與 MCP 握手修復。"
+          }
+        }
+      }
+    },
+    "Lower 3D Globe Memory, Smoother UI & Unified Core" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lower 3D Globe Memory, Smoother UI & Unified Core"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3D 地球の省メモリ化、低負荷 UI、共通コア統合"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3D 지구본 메모리 절감, 부드러운 UI 및 통합 코어 엔진"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3D 地球低内存、更低功耗界面与双端共享引擎"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3D 地球低記憶體、更低功耗介面與雙端共享引擎"
+          }
+        }
+      }
+    },
+    "Unified macOS and iOS Earth texture loading with single-appearance 2048 px caching and lazy flat-map/roughness decoding, reduced redundant SwiftUI redraws, paused menu-bar timers during display sleep, unified updater, sync, and CommonCrypto backup engines, and migrated iOS snippets to TamioEditor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unified macOS and iOS Earth texture loading with single-appearance 2048 px caching and lazy flat-map/roughness decoding, reduced redundant SwiftUI redraws, paused menu-bar timers during display sleep, unified updater, sync, and CommonCrypto backup engines, and migrated iOS snippets to TamioEditor."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS と iOS で単一外観 2048 px 地球テクスチャキャッシュおよび平面マップ／ラフネスの遅延デコードを統合し、不要な SwiftUI 再描画削減やディスプレイ休止中のメニューバータイマー停止、アップデータ・同期・CommonCrypto バックアップ基盤の共通化、iOS スニペットの TamioEditor 移行を実施しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS와 iOS의 지구본 텍스처 로딩을 단일 외관 2048 px 캐시 및 지연 평면 지도·러프니스 디코딩으로 통합하고, 불필요한 SwiftUI 재렌더링 감소, 디스플레이 잠자기 중 메뉴바 타이머 일시 중지, 업데이터·동기화·CommonCrypto 백업 엔진 통합 및 iOS 스니펫의 TamioEditor 이전을 완료했습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "双端统一 2048 px 单外观地球贴图缓存与平面地图/粗糙度按需解码，大幅降低 3D 地球内存与无效 SwiftUI 重绘，熄屏时自动暂停菜单栏定时器，在基础包中统一自动更新、同步设置与 CommonCrypto 备份引擎，并将 iOS 代码片段迁移至原生 TamioEditor。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雙端統一 2048 px 單外觀地球貼圖快取與平面地圖／粗糙度按需解碼，大幅降低 3D 地球記憶體與無效 SwiftUI 重繪，螢幕休眠時自動暫停選單列計時器，於基礎套件中統一自動更新、同步設定與 CommonCrypto 備份引擎，並將 iOS 程式碼片段遷移至原生 TamioEditor。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

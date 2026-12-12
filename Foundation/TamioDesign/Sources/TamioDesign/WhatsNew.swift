@@ -79,7 +79,7 @@ public struct WhatsNewRelease: Identifiable, Sendable {
 
 public enum WhatsNewCatalog {
     public static var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.9.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.9.1"
     }
 
     public static func releaseNotesURL(for version: String = currentAppVersion) -> URL {
@@ -100,6 +100,44 @@ public enum WhatsNewCatalog {
 
     public static var releases: [WhatsNewRelease] {
         [
+            WhatsNewRelease(
+                version: "0.9.1",
+                releaseNotesURL: releaseNotesURL(for: "0.9.1"),
+                features: [
+                    WhatsNewFeature(
+                        id: "ssh-sftp-forward-performance",
+                        symbol: "bolt.horizontal.circle.fill",
+                        tint: .blue,
+                        title: String(localized: "Faster SSH Shells, Chunked SFTP & Port Forwarding"),
+                        description: String(localized: "Replaced remaining busy-polling in NSRemoteShell with poll()-driven I/O, switched port forwards and SOCKS5 proxies to non-blocking write queues, moved terminal output to an O(1) ring buffer, added persistent-handle chunked SFTP downloads while skipping duplicate lstat round trips, and hardened transport teardown on fatal errors."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "pooled-mcp-telemetry-startup",
+                        symbol: "gauge.with.dots.needle.67percent",
+                        tint: .teal,
+                        title: String(localized: "Pooled MCP Commands, Lighter Telemetry & Faster Startup"),
+                        description: String(localized: "Added a bounded LRU SSH connection pool for repeated MCP agent commands, switched NVIDIA GPU probes to compact CSV with skip caching, deferred startup background work past the first frame, moved store persistence to binary plists with O(1) lookups and debounced iCloud sync, and serialized MCP socket writes."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "assistantkit-v033-perf-metal",
+                        symbol: "sparkles",
+                        tint: .purple,
+                        title: String(localized: "AssistantKit v0.3.3: Faster Streaming, Metal FX & Export"),
+                        description: String(localized: "Upgraded AssistantKit to v0.3.3 with O(1) streaming cursor slicing, 4-worker full-text search, inline Markdown decoration caching, isolated transcript redraws, async off-main-thread Metal dust pipeline warm-up with batched disintegration, async PNG/Markdown export, and progressive context-shrinking and MCP handshake fixes."),
+                        platform: .all
+                    ),
+                    WhatsNewFeature(
+                        id: "unified-globe-ui-core-engines",
+                        symbol: "globe.asia.australia.fill",
+                        tint: .indigo,
+                        title: String(localized: "Lower 3D Globe Memory, Smoother UI & Unified Core"),
+                        description: String(localized: "Unified macOS and iOS Earth texture loading with single-appearance 2048 px caching and lazy flat-map/roughness decoding, reduced redundant SwiftUI redraws, paused menu-bar timers during display sleep, unified updater, sync, and CommonCrypto backup engines, and migrated iOS snippets to TamioEditor."),
+                        platform: .all
+                    ),
+                ]
+            ),
             WhatsNewRelease(
                 version: "0.9.0",
                 releaseNotesURL: releaseNotesURL(for: "0.9.0"),
@@ -1031,23 +1069,23 @@ public struct WhatsNewSheet<Icon: View>: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(feature.title)
-                    #if os(iOS)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    #else
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.rxInk)
-                    #endif
+                #if os(iOS)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                #else
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.rxInk)
+                #endif
                     .fixedSize(horizontal: false, vertical: true)
 
                 Text(feature.description)
-                    #if os(iOS)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    #else
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(.rxInkSecondary)
-                    #endif
+                #if os(iOS)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                #else
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.rxInkSecondary)
+                #endif
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
