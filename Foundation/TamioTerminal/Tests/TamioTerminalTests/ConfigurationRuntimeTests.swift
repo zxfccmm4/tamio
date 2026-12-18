@@ -65,8 +65,7 @@ final class ConfigurationRuntimeTests: XCTestCase {
     }
 
     func testCompoundDurationValidation() throws {
-        let enPath = try XCTUnwrap(Bundle.module.path(forResource: "en", ofType: "lproj"))
-        let enBundle = try XCTUnwrap(Bundle(path: enPath))
+        let enBundle = try XCTUnwrap(LocalizationFixture.bundle(for: "en"))
         XCTAssertEqual(try ConfigDuration.humanize(ConfigDuration.parse("1h30m", allowEmpty: false), bundle: enBundle), "1 hour, 30 minutes")
         XCTAssertEqual(try ConfigDuration.parse("4ms", allowEmpty: false).first?.1, "ms")
         XCTAssertThrowsError(try ConfigDuration.parse("1s2s", allowEmpty: false))

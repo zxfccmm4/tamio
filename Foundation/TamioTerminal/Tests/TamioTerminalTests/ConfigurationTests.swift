@@ -23,8 +23,7 @@ final class ConfigurationTests: XCTestCase {
     }
 
     func testShortcutsReadAsKeyCaps() throws {
-        let enPath = try XCTUnwrap(Bundle.module.path(forResource: "en", ofType: "lproj"))
-        let enBundle = try XCTUnwrap(Bundle(path: enPath))
+        let enBundle = try XCTUnwrap(LocalizationFixture.bundle(for: "en"))
         XCTAssertEqual(KeybindingNames.step("super+shift+k"), "⇧⌘K")
         XCTAssertEqual(KeybindingNames.step("super+physical:four"), "⌘4")
         XCTAssertEqual(KeybindingNames.step("ctrl+alt+arrow_left"), "⌃⌥←")
@@ -37,8 +36,7 @@ final class ConfigurationTests: XCTestCase {
     }
 
     func testCodepointMappingRoundTrip() throws {
-        let enPath = try XCTUnwrap(Bundle.module.path(forResource: "en", ofType: "lproj"))
-        let enBundle = try XCTUnwrap(Bundle(path: enPath))
+        let enBundle = try XCTUnwrap(LocalizationFixture.bundle(for: "en"))
         let mapping = CodepointMapping("U+E000-U+F8FF,U+F0000-U+FFFFD=Symbols Nerd Font")
         XCTAssertEqual(mapping?.family, "Symbols Nerd Font")
         XCTAssertEqual(CodepointRangeSet.describe(mapping?.ranges ?? "", bundle: enBundle), "Nerd Font icons")
@@ -106,8 +104,7 @@ final class ConfigurationTests: XCTestCase {
     }
 
     func testLocalizationCoversEveryTamioSetting() throws {
-        let path = try XCTUnwrap(Bundle.module.path(forResource: "zh-Hans", ofType: "lproj"))
-        let zhBundle = try XCTUnwrap(Bundle(path: path))
+        let zhBundle = try XCTUnwrap(LocalizationFixture.bundle(for: "zh-Hans"))
 
         XCTAssertEqual(ConfigCatalog.tamioKeys.count, 66, "Exactly 66 settings should be in tamioKeys")
 

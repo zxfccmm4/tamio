@@ -304,6 +304,31 @@ final class TerminalTranscriptBuffer: @unchecked Sendable {
     }
 }
 
+/// Keeps a main-actor object whose teardown must happen on the main actor.
+///
+/// An SSH worker may drop the last reference to a session, and Ghostty's
+/// coordinator tears its surface down from `deinit`; releasing the view on a
+/// worker thread traps. The box hands the value back to the main actor first.
+private final class MainActorBox<T: AnyObject>: @unchecked Sendable {
+    private var value: T?
+
+    init(_ value: T) { self.value = value }
+
+    @MainActor var current: T? { value }
+
+    deinit {
+        guard let value else { return }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { _ = value }
+        } else {
+            nonisolated(unsafe) let handoff = value
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { _ = handoff }
+            }
+        }
+    }
+}
+
 /// Only the immutable/thread-safe transport objects cross queues. AppKit storage
 /// and all Ghostty view operations are explicitly main-actor isolated.
 final class TamioTerminalSession: @unchecked Sendable {
@@ -313,7 +338,7 @@ final class TamioTerminalSession: @unchecked Sendable {
     let transcript = TerminalTranscriptBuffer()
     let localShell: Bool
     let clipboardNotice = RemoteClipboardNotice()
-    @MainActor private var presentation: TerminalPresentation?
+    @MainActor private var presentation: MainActorBox<TerminalPresentation>?
 
     init(localShell: Bool = false) {
         self.localShell = localShell
@@ -328,13 +353,15 @@ final class TamioTerminalSession: @unchecked Sendable {
     }
 
     @MainActor func platformView() -> PlatformTerminalView {
-        if let presentation { return presentation.view }
+        if let presentation = presentation?.current { return presentation.view }
         let presentation = TerminalPresentation(session: self)
-        self.presentation = presentation
+        self.presentation = MainActorBox(presentation)
         return presentation.view
     }
 
-    @MainActor func applyFontSize(preferConfigured: Bool) { presentation?.applyFontSize(preferConfigured: preferConfigured) }
+    @MainActor func applyFontSize(preferConfigured: Bool) {
+        presentation?.current?.applyFontSize(preferConfigured: preferConfigured)
+    }
 
     @MainActor func setActive(_ active: Bool) {
         let view = platformView()
@@ -372,8 +399,8 @@ private final class TerminalPresentation: NSObject, TerminalSurfaceTitleDelegate
     private var hasExplicitFontOverride = false
     private var didAttach = false
 
-    /// SSH workers may release the last session reference. Ghostty's coordinator
-    /// requires main-actor teardown, including destruction of this view's fields.
+    /// Reached through the session's `MainActorBox`, so this runs on the main
+    /// actor even when an SSH worker released the session's last reference.
     isolated deinit {
         NotificationCenter.default.removeObserver(self)
         clipboardNotice.cancel()
