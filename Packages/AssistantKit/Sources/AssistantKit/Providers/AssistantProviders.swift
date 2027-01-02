@@ -426,6 +426,7 @@ public nonisolated enum AIProviderKind: String, Codable, CaseIterable, Identifia
     case magpie
     case xAI
     case ollama
+    case aiAPINetwork
     case openAICompatible
     case anthropicCompatible
 
@@ -441,6 +442,7 @@ public nonisolated enum AIProviderKind: String, Codable, CaseIterable, Identifia
         case .magpie: "Magpie"
         case .xAI: "xAI Grok"
         case .ollama: String(localized: "Ollama (Local)", bundle: .module)
+        case .aiAPINetwork: "AI API (aiapi.network)"
         case .openAICompatible: String(localized: "OpenAI Compatible", bundle: .module)
         case .anthropicCompatible: String(localized: "Anthropic Compatible", bundle: .module)
         }
@@ -456,6 +458,7 @@ public nonisolated enum AIProviderKind: String, Codable, CaseIterable, Identifia
         case .magpie: String(localized: "Local AI gateway", bundle: .module)
         case .xAI: "Grok 3"
         case .ollama: String(localized: "LAN / self-hosted", bundle: .module)
+        case .aiAPINetwork: String(localized: "Multi-model router", bundle: .module)
         case .openAICompatible: String(localized: "Custom /v1 endpoint", bundle: .module)
         case .anthropicCompatible: String(localized: "Custom Messages API", bundle: .module)
         }
@@ -471,6 +474,7 @@ public nonisolated enum AIProviderKind: String, Codable, CaseIterable, Identifia
         case .magpie: "bird"
         case .xAI: "bolt.circle"
         case .ollama: "desktopcomputer"
+        case .aiAPINetwork: "point.3.connected.trianglepath.dotted"
         case .openAICompatible: "server.rack"
         case .anthropicCompatible: "slider.horizontal.3"
         }
@@ -486,6 +490,7 @@ public nonisolated enum AIProviderKind: String, Codable, CaseIterable, Identifia
         case .magpie: .teal
         case .xAI: .primary
         case .ollama: .secondary
+        case .aiAPINetwork: .blue
         case .openAICompatible: .cyan
         case .anthropicCompatible: .pink
         }
@@ -499,7 +504,7 @@ public nonisolated enum AIProviderKind: String, Codable, CaseIterable, Identifia
         switch self {
         case .anthropic, .anthropicCompatible:
             .anthropicMessages
-        case .openAI, .gemini, .deepSeek, .openRouter, .magpie, .xAI, .ollama, .openAICompatible:
+        case .openAI, .gemini, .deepSeek, .openRouter, .magpie, .xAI, .ollama, .aiAPINetwork, .openAICompatible:
             .openAIChatCompletions
         }
     }
@@ -514,6 +519,7 @@ public nonisolated enum AIProviderKind: String, Codable, CaseIterable, Identifia
         case .magpie: "http://127.0.0.1:3425/v1"
         case .xAI: "https://api.x.ai/v1"
         case .ollama: "http://localhost:11434/v1"
+        case .aiAPINetwork: "https://api.aiapi.network/v1"
         case .openAICompatible: "https://api.openai.com/v1"
         case .anthropicCompatible: "https://api.anthropic.com/v1"
         }
@@ -555,6 +561,8 @@ public nonisolated enum AIProviderKind: String, Codable, CaseIterable, Identifia
             ["grok-3-mini", "grok-3", "grok-2-latest"]
         case .ollama:
             ["qwen2.5:14b", "llama3.3", "deepseek-r1:14b", "mistral"]
+        case .aiAPINetwork:
+            ["gpt-6.1-terra", "glm-5.3-flash", "glm-5.4"]
         case .openAICompatible:
             ["gpt-4.1-mini", "gpt-4o-mini", "deepseek-chat"]
         case .anthropicCompatible:
@@ -642,7 +650,7 @@ public nonisolated struct AssistantModelCapabilities: OptionSet, Codable, Hashab
                 switch providerKind {
                 case .openAI, .anthropic, .gemini, .xAI, .anthropicCompatible:
                     caps.insert(.visual)
-                case .deepSeek, .ollama, .openRouter, .magpie, .openAICompatible:
+                case .deepSeek, .ollama, .openRouter, .magpie, .aiAPINetwork, .openAICompatible:
                     break
                 }
             }

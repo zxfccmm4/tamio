@@ -13,6 +13,9 @@ the user. To release, rename that heading to the version and date
 
 ## [Unreleased]
 
+### Added
+- **AI API (aiapi.network) as an AI provider preset.** Listed under Routers & Local Gateways on macOS and iOS; it uses your own key and the OpenAI-compatible endpoint `https://api.aiapi.network/v1`.
+
 ## [1.1.3] - 2026-12-31
 
 ### Added

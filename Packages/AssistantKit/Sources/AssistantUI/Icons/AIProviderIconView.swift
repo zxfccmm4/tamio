@@ -77,6 +77,8 @@ public nonisolated enum AIProviderIconSource: Equatable, Sendable {
             .brandAsset("ai-provider-xai", fallbackTint: .neutral)
         case .ollama:
             .brandAsset("ai-provider-ollama", fallbackTint: .neutral)
+        case .aiAPINetwork:
+            .brandAsset("ai-provider-aiapi-network", fallbackTint: .blue)
         case .openAICompatible:
             .symbol("server.rack", tint: .cyan)
         case .anthropicCompatible:
@@ -162,6 +164,7 @@ public nonisolated struct AIBrandAssetChoice: Identifiable, Hashable, Sendable {
         AIBrandAssetChoice(assetName: "ai-provider-openrouter", label: "OpenRouter", defaultTint: .purple),
         AIBrandAssetChoice(assetName: "ai-provider-magpie", label: "Magpie", defaultTint: .teal),
         AIBrandAssetChoice(assetName: "ai-provider-ollama", label: "Ollama", defaultTint: .neutral),
+        AIBrandAssetChoice(assetName: "ai-provider-aiapi-network", label: "AI API", defaultTint: .blue),
         AIBrandAssetChoice(assetName: "ai-provider-xai", label: "xAI Grok", defaultTint: .neutral),
     ]
 

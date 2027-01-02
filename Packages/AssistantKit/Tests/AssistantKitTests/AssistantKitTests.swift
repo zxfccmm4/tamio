@@ -1156,6 +1156,13 @@ final class AssistantKitTests: XCTestCase {
         XCTAssertEqual(anthropicCfg.resolvedChatEndpointPreview, "https://api.anthropic.com/v1/messages")
         XCTAssertEqual(AIProviderKind.openAI.category, .cloud)
         XCTAssertEqual(AIProviderKind.ollama.category, .gatewayAndLocal)
+        XCTAssertEqual(AIProviderKind.aiAPINetwork.category, .gatewayAndLocal)
+        XCTAssertTrue(AIProviderKind.aiAPINetwork.requiresAPIKey)
+        XCTAssertNil(AIProviderKind.aiAPINetwork.defaultAuthToken)
+        XCTAssertEqual(
+            AIProviderConfig(name: "AI API", kind: .aiAPINetwork).resolvedChatEndpointPreview,
+            "https://api.aiapi.network/v1/chat/completions"
+        )
         XCTAssertEqual(AIProviderKind.openAICompatible.category, .customCompatible)
 
         // Providers with explicit availableModels must not inject unrelated kind.recommendedModels.
