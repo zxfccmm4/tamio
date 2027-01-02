@@ -35,7 +35,7 @@ public extension AIProviderKind {
         switch self {
         case .openAI, .anthropic, .gemini, .deepSeek, .xAI:
             .cloud
-        case .openRouter, .magpie, .ollama:
+        case .openRouter, .magpie, .ollama, .aiAPINetwork:
             .gatewayAndLocal
         case .openAICompatible, .anthropicCompatible:
             .customCompatible
